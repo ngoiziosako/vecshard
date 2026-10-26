@@ -1,0 +1,54 @@
+adaptive_margins:
+- 0.1
+- 0.15
+- 0.2
+- 0.25
+- 0.3
+cluster_router:
+  over_factor: 8
+  train_sample: 100000
+concurrency:
+- 1
+- 4
+- 16
+dataset: msmarco
+dim: 384
+drift:
+  batches: 5
+  enabled: false
+  share: 0.2
+  streaming_inserts: 500
+index:
+  M: 16
+  backend: faiss
+  ef_construction: 200
+  ef_search: 64
+k: 10
+network:
+  base_port: 50051
+  delay_ms: 1.0
+  jitter_ms: 2.0
+  mode: grpc
+nodes:
+- 4
+- 8
+postgres:
+  dsn: postgresql://postgres@localhost:5440/vecshard_{shard}
+  durable_inserts: true
+probes:
+- 1
+- 2
+- 3
+queries_per_run: 1000
+recluster: []
+repeats: 3
+seed: 42
+sizes:
+- 100000
+strategies:
+- hash
+- cluster
+- adaptive
+throughput_queries: 2000
+workloads:
+- uniform

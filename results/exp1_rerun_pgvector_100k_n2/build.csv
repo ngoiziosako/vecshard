@@ -1,0 +1,2 @@
+strategy,N,size,backend,storage,router_build_ms,delay_ms,jitter_ms,load_wall_s,index_ms_per_vec,store_ms_per_vec,pg_index_build_wall_s,pg_index_build_max_shard_s,size_cv,shard_sizes
+hash,2,100000,pgvector,postgres-pgvector-index,0.014299999747890979,0.0,0.0,2.4795872999984567,0.025076168911457062,0.0,86.48282039999867,86.48,0.00202,50101-49899

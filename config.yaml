@@ -1,0 +1,45 @@
+# Experiment "tokens": set once here, never hard-coded in scripts.
+# Every run is comparable because every run reads these same values.
+
+dataset: synthetic          # "synthetic" (no download) or the name used in scripts/embed.py, e.g. "msmarco"
+dim: 384                    # must match the embedding model (all-MiniLM-L6-v2 / bge-small = 384)
+sizes: [100000, 500000, 1000000]
+nodes: [2, 4]               # your laptop has 4 cores: keep N <= 4 locally, run 8 on a bigger machine
+strategies: [hash, cluster]
+probes: [1, 2, 3]           # p = shards asked per query (cluster only; hash always asks all N)
+workloads: [uniform, skewed]
+repeats: 5
+
+k: 10                       # neighbours returned (recall@10)
+index:
+  backend: faiss            # faiss (default) | pgvector (search runs inside PostgreSQL) | hnswlib | flat (exact, tests only)
+  M: 16
+  ef_construction: 200
+  ef_search: 64             # sweep 32 / 64 / 128 with --ef if you want recall-vs-speed curves
+
+cluster_router:
+  over_factor: 8            # k-means clusters = over_factor * N, packed evenly onto N shards
+  train_sample: 100000
+
+queries_per_run: 1000
+concurrency: [1, 4, 16]     # client threads for throughput (QPS) measurement
+throughput_queries: 2000
+
+drift:
+  enabled: true
+  batches: 5                # insert new-topic data in 5 steps and measure after each
+  streaming_inserts: 500    # inserted one at a time to measure per-insert latency
+  share: 0.2                # drift data = 20% of the corpus size
+
+network:
+  mode: grpc                # grpc = one OS process per shard (the experiment); inprocess = no network (debug)
+  base_port: 50051
+  delay_ms: 0               # optional fixed delay per shard call to emulate a real network hop
+
+postgres:
+  # Each shard gets its own database (vecshard_0, vecshard_1, ...), created automatically.
+  # Start the bundled server with: python scripts/pg.py start      Set dsn: "" to run without PostgreSQL.
+  dsn: "postgresql://postgres@localhost:5440/vecshard_{shard}"
+  durable_inserts: true
+
+seed: 42

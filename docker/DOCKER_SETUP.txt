@@ -1,0 +1,58 @@
+EXPERIMENT 6 - RUNNING THE SHARDS IN DOCKER
+============================================
+
+Why: in the other experiments every "node" is a process on the same laptop.
+In Docker, each shard runs in its own container (its own small Linux machine),
+pinned to its own CPU core, talking over a real virtual network. PostgreSQL
+runs in a container too. That is much closer to separate machines.
+
+Docker is NOT installed on this laptop yet, and neither is WSL (Docker needs it
+on Windows). Installing them needs administrator rights and a restart, so you
+have to do these steps yourself. Both are free (Docker Desktop is free for
+students and personal use).
+
+
+STEP 1 - Install WSL (Windows Subsystem for Linux)
+  1. Click Start, type "PowerShell", right-click it, choose "Run as administrator".
+  2. Run:   wsl --install
+  3. Restart the laptop when it asks.
+
+STEP 2 - Install Docker Desktop
+  1. Download from https://www.docker.com/products/docker-desktop/
+     (Windows, AMD64 - the normal choice for this laptop).
+  2. Run the installer; keep "Use WSL 2 instead of Hyper-V" ticked.
+  3. Open Docker Desktop once and wait until it says "Engine running".
+  4. Check in PowerShell:   docker version
+  5. Check it can use all 4 CPUs:   docker info | findstr CPUs
+     It should say "CPUs: 4". With WSL, Docker gets all CPUs by default;
+     there is no CPU slider in Docker Desktop. If it shows fewer, edit
+     %UserProfile%\.wslconfig (processors=4), run "wsl --shutdown",
+     and restart Docker Desktop.
+  6. No Docker account is needed: choose "Skip" / "Continue without
+     signing in" on the welcome screen.
+
+STEP 3 - Run the experiment (about 20-30 minutes; the first build downloads
+         Python and PostgreSQL images, about 1-2 GB)
+  In PowerShell, in the project folder:
+
+     cd "C:\path\to\project"
+     powershell -ExecutionPolicy Bypass -File scripts\exp6_docker.ps1
+     .\.venv\Scripts\python.exe scripts\report_experiments.py
+
+  Results go to results\exp6_docker\, and the Experiment 6 section of
+  results\EXPERIMENTS.md fills in, side by side with the local runs.
+
+WHAT THE SCRIPT DOES
+  - docker\gen_compose.py writes docker\docker-compose.yml:
+    4 shard containers (one CPU core each), 1 PostgreSQL+pgvector container
+    (one database per shard), 1 benchmark container.
+  - Runs the same test as the local no-delay runs: 100K vectors, 2 and 4
+    shards, hash and cluster p=1,2,3, uniform queries, 3 repeats.
+  - Shuts the containers down at the end ("docker compose down").
+
+IF SOMETHING GOES WRONG
+  - "docker is not recognized": Docker Desktop is not running or not installed.
+  - "cpuset ... invalid": Docker sees fewer than 4 CPUs - see step 2.5.
+  - Build fails while downloading: check the internet connection and rerun.
+  - To clean up everything afterwards:
+       docker compose -f docker\docker-compose.yml down -v

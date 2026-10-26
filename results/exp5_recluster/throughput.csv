@@ -1,0 +1,13 @@
+strategy,p,N,size,workload,concurrency,qps,backend,tp_rep,variant,delay_ms,jitter_ms,margin
+hash,4,4,100000,uniform,1,201.06130208304248,faiss,0,hash (all N),0.0,0.0,
+hash,4,4,100000,uniform,4,271.68031681402096,faiss,0,hash (all N),0.0,0.0,
+hash,4,4,100000,uniform,16,396.74967589021594,faiss,0,hash (all N),0.0,0.0,
+cluster,2,4,100000,uniform,1,264.84676330442306,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,4,100000,uniform,4,471.1404784487158,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,4,100000,uniform,16,649.3908356796031,faiss,0,cluster p=2,0.0,0.0,
+hash,8,8,100000,uniform,1,91.07036991090045,faiss,0,hash (all N),0.0,0.0,
+hash,8,8,100000,uniform,4,142.81976794401945,faiss,0,hash (all N),0.0,0.0,
+hash,8,8,100000,uniform,16,183.8322648236337,faiss,0,hash (all N),0.0,0.0,
+cluster,2,8,100000,uniform,1,272.74968655265246,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,8,100000,uniform,4,459.0285674821865,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,8,100000,uniform,16,678.0010359855365,faiss,0,cluster p=2,0.0,0.0,

@@ -1,0 +1,45 @@
+cluster_router:
+  over_factor: 8
+  train_sample: 100000
+concurrency:
+- 1
+- 4
+dataset: synthetic
+dim: 384
+drift:
+  batches: 2
+  enabled: true
+  share: 0.2
+  streaming_inserts: 100
+index:
+  M: 16
+  backend: faiss
+  ef_construction: 200
+  ef_search: 64
+k: 10
+network:
+  base_port: 50051
+  delay_ms: 0
+  mode: grpc
+nodes:
+- 2
+- 4
+postgres:
+  dsn: ''
+  durable_inserts: true
+probes:
+- 1
+- 2
+- 3
+queries_per_run: 300
+repeats: 1
+seed: 42
+sizes:
+- 20000
+strategies:
+- hash
+- cluster
+throughput_queries: 400
+workloads:
+- uniform
+- skewed

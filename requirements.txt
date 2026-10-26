@@ -1,0 +1,14 @@
+# Core (needed to run the benchmark)
+faiss-cpu==1.15.1
+grpcio==1.84.0
+grpcio-tools==1.84.0
+numpy
+scikit-learn
+scipy                 # statistics in tradeoff_analysis.py (also installed with scikit-learn)
+pandas
+matplotlib
+pyyaml
+
+# Durable storage (only used when postgres.dsn is set in config.yaml)
+psycopg[binary]
+pgvector

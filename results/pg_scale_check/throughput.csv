@@ -1,0 +1,13 @@
+strategy,p,N,size,workload,concurrency,qps,backend
+hash,4,4,100000,uniform,1,105.53356488157367,pgvector
+hash,4,4,100000,uniform,4,139.27225802393144,pgvector
+hash,4,4,100000,uniform,16,200.6272993709162,pgvector
+cluster,1,4,100000,uniform,1,247.2969852188842,pgvector
+cluster,1,4,100000,uniform,4,475.30151524116405,pgvector
+cluster,1,4,100000,uniform,16,545.4537818163226,pgvector
+cluster,2,4,100000,uniform,1,134.61017817888137,pgvector
+cluster,2,4,100000,uniform,4,224.31547944325902,pgvector
+cluster,2,4,100000,uniform,16,344.0465175652537,pgvector
+cluster,3,4,100000,uniform,1,103.41465094470963,pgvector
+cluster,3,4,100000,uniform,4,209.22040168389427,pgvector
+cluster,3,4,100000,uniform,16,217.62923934223872,pgvector

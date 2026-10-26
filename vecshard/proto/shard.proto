@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package vecshard;
+
+// One storage node ("shard") holding a local HNSW index.
+// Vectors travel as raw little-endian float32 bytes, not repeated floats:
+// smaller on the wire and much faster to encode in Python.
+service Shard {
+  rpc Search (SearchRequest) returns (SearchReply);
+  rpc Insert (InsertRequest) returns (InsertReply);
+  rpc Stats  (StatsRequest)  returns (StatsReply);
+  rpc Reset  (StatsRequest)  returns (StatsReply);   // empty the shard between runs
+  rpc Finalize (StatsRequest) returns (FinalizeReply); // after a bulk load: build pgvector's HNSW index
+}
+
+message SearchRequest {
+  bytes query = 1;      // dim * 4 bytes
+  int32 k = 2;
+  int32 ef_search = 3;
+}
+
+message SearchReply {
+  repeated int64 ids = 1;
+  repeated float scores = 2;  // inner product on unit vectors = cosine similarity
+  float search_ms = 3;        // time spent inside the index only
+}
+
+message InsertRequest {
+  bytes vectors = 1;    // n * dim * 4 bytes
+  repeated int64 ids = 2;
+  bool durable = 3;     // also write to PostgreSQL if this shard has one
+}
+
+message InsertReply {
+  int32 count = 1;
+  float index_ms = 2;
+  float store_ms = 3;
+}
+
+message StatsRequest {}
+
+message StatsReply {
+  int32 shard_id = 1;
+  int64 count = 2;
+  int32 dim = 3;
+  string backend = 4;
+  bool has_store = 5;
+  string storage = 6;   // memory | postgres-pgvector | postgres-bytea | postgres-pgvector-index
+}
+
+message FinalizeReply {
+  float build_ms = 1;
+}

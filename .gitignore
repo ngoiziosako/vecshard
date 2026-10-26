@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+vecshard/proto/shard_pb2*.py
+
+# Local tools and database (large, machine-specific)
+.pg/
+.tools/
+_backup_pre_refactor/
+
+# Data (too large; recreated with scripts/kaggle_embed.ipynb)
+data/*.npy
+
+# Generated
+docker/docker-compose.yml
+demo/.last_result
+
+# Results: hide raw per-query files and logs, keep reports, summaries and plots
+results/**/runs/
+results/**/_set_aside_*/
+results/logs/
+results/**/*.log
+results/*.log

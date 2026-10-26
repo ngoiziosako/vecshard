@@ -1,0 +1,109 @@
+strategy,p,N,size,workload,concurrency,qps,backend,tp_rep,variant,delay_ms,jitter_ms,margin
+hash,4,4,100000,uniform,1,168.5891292498749,faiss,0,hash (all N),0.0,0.0,
+hash,4,4,100000,uniform,4,323.53688451519986,faiss,0,hash (all N),0.0,0.0,
+hash,4,4,100000,uniform,16,382.6819502950201,faiss,0,hash (all N),0.0,0.0,
+cluster,1,4,100000,uniform,1,489.9032411704385,faiss,0,cluster p=1,0.0,0.0,
+cluster,1,4,100000,uniform,4,935.6054136560765,faiss,0,cluster p=1,0.0,0.0,
+cluster,1,4,100000,uniform,16,1230.8970168153471,faiss,0,cluster p=1,0.0,0.0,
+cluster,2,4,100000,uniform,1,303.901053220737,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,4,100000,uniform,4,538.7497654418955,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,4,100000,uniform,16,722.4480353965885,faiss,0,cluster p=2,0.0,0.0,
+cluster,3,4,100000,uniform,1,203.18102446897305,faiss,0,cluster p=3,0.0,0.0,
+cluster,3,4,100000,uniform,4,389.78524879159323,faiss,0,cluster p=3,0.0,0.0,
+cluster,3,4,100000,uniform,16,503.64336872035125,faiss,0,cluster p=3,0.0,0.0,
+adaptive,0,4,100000,uniform,1,430.52542355962925,faiss,0,adaptive m=0.1,0.0,0.0,0.1
+adaptive,0,4,100000,uniform,4,872.6899787175064,faiss,0,adaptive m=0.1,0.0,0.0,0.1
+adaptive,0,4,100000,uniform,16,1181.1310534593108,faiss,0,adaptive m=0.1,0.0,0.0,0.1
+adaptive,0,4,100000,uniform,1,424.2397438186396,faiss,0,adaptive m=0.15,0.0,0.0,0.15
+adaptive,0,4,100000,uniform,4,860.4737880539363,faiss,0,adaptive m=0.15,0.0,0.0,0.15
+adaptive,0,4,100000,uniform,16,1096.5887427058453,faiss,0,adaptive m=0.15,0.0,0.0,0.15
+adaptive,0,4,100000,uniform,1,268.88458446497674,faiss,0,adaptive m=0.2,0.0,0.0,0.2
+adaptive,0,4,100000,uniform,4,725.2312145894258,faiss,0,adaptive m=0.2,0.0,0.0,0.2
+adaptive,0,4,100000,uniform,16,941.1050794642497,faiss,0,adaptive m=0.2,0.0,0.0,0.2
+adaptive,0,4,100000,uniform,1,268.4646928390587,faiss,0,adaptive m=0.25,0.0,0.0,0.25
+adaptive,0,4,100000,uniform,4,598.4552016033829,faiss,0,adaptive m=0.25,0.0,0.0,0.25
+adaptive,0,4,100000,uniform,16,769.0186383968735,faiss,0,adaptive m=0.25,0.0,0.0,0.25
+adaptive,0,4,100000,uniform,1,245.67856019094882,faiss,0,adaptive m=0.3,0.0,0.0,0.3
+adaptive,0,4,100000,uniform,4,483.80506100726484,faiss,0,adaptive m=0.3,0.0,0.0,0.3
+adaptive,0,4,100000,uniform,16,628.5530137641726,faiss,0,adaptive m=0.3,0.0,0.0,0.3
+hash,8,8,100000,uniform,1,88.47426545059581,faiss,0,hash (all N),0.0,0.0,
+hash,8,8,100000,uniform,4,146.84748732016118,faiss,0,hash (all N),0.0,0.0,
+hash,8,8,100000,uniform,16,192.84650544388796,faiss,0,hash (all N),0.0,0.0,
+cluster,1,8,100000,uniform,1,462.78566891602406,faiss,0,cluster p=1,0.0,0.0,
+cluster,1,8,100000,uniform,4,963.5357135720556,faiss,0,cluster p=1,0.0,0.0,
+cluster,1,8,100000,uniform,16,1193.5777876125096,faiss,0,cluster p=1,0.0,0.0,
+cluster,2,8,100000,uniform,1,284.52649733379116,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,8,100000,uniform,4,458.04671155786355,faiss,0,cluster p=2,0.0,0.0,
+cluster,2,8,100000,uniform,16,672.9047629813264,faiss,0,cluster p=2,0.0,0.0,
+cluster,3,8,100000,uniform,1,194.03409574890284,faiss,0,cluster p=3,0.0,0.0,
+cluster,3,8,100000,uniform,4,311.05059656312187,faiss,0,cluster p=3,0.0,0.0,
+cluster,3,8,100000,uniform,16,438.3340195087307,faiss,0,cluster p=3,0.0,0.0,
+adaptive,0,8,100000,uniform,1,345.97259443828773,faiss,0,adaptive m=0.1,0.0,0.0,0.1
+adaptive,0,8,100000,uniform,4,693.5025812512307,faiss,0,adaptive m=0.1,0.0,0.0,0.1
+adaptive,0,8,100000,uniform,16,922.2572208585062,faiss,0,adaptive m=0.1,0.0,0.0,0.1
+adaptive,0,8,100000,uniform,1,262.6433073810177,faiss,0,adaptive m=0.15,0.0,0.0,0.15
+adaptive,0,8,100000,uniform,4,569.3838651646103,faiss,0,adaptive m=0.15,0.0,0.0,0.15
+adaptive,0,8,100000,uniform,16,735.8085073077143,faiss,0,adaptive m=0.15,0.0,0.0,0.15
+adaptive,0,8,100000,uniform,1,244.7642359896965,faiss,0,adaptive m=0.2,0.0,0.0,0.2
+adaptive,0,8,100000,uniform,4,415.7877260627093,faiss,0,adaptive m=0.2,0.0,0.0,0.2
+adaptive,0,8,100000,uniform,16,561.5277935901726,faiss,0,adaptive m=0.2,0.0,0.0,0.2
+adaptive,0,8,100000,uniform,1,180.96731135877883,faiss,0,adaptive m=0.25,0.0,0.0,0.25
+adaptive,0,8,100000,uniform,4,314.0501120970294,faiss,0,adaptive m=0.25,0.0,0.0,0.25
+adaptive,0,8,100000,uniform,16,406.684370043998,faiss,0,adaptive m=0.25,0.0,0.0,0.25
+adaptive,0,8,100000,uniform,1,146.51771743886536,faiss,0,adaptive m=0.3,0.0,0.0,0.3
+adaptive,0,8,100000,uniform,4,244.24352510720377,faiss,0,adaptive m=0.3,0.0,0.0,0.3
+adaptive,0,8,100000,uniform,16,345.9638866980722,faiss,0,adaptive m=0.3,0.0,0.0,0.3
+hash,4,4,100000,uniform,1,100.82905226201161,faiss,0,hash (all N),1.0,2.0,
+hash,4,4,100000,uniform,4,331.70334860667856,faiss,0,hash (all N),1.0,2.0,
+hash,4,4,100000,uniform,16,387.5109634118625,faiss,0,hash (all N),1.0,2.0,
+cluster,1,4,100000,uniform,1,171.51058288899563,faiss,0,cluster p=1,1.0,2.0,
+cluster,1,4,100000,uniform,4,688.5840917312737,faiss,0,cluster p=1,1.0,2.0,
+cluster,1,4,100000,uniform,16,1355.3429278515093,faiss,0,cluster p=1,1.0,2.0,
+cluster,2,4,100000,uniform,1,133.71564776478775,faiss,0,cluster p=2,1.0,2.0,
+cluster,2,4,100000,uniform,4,511.7556149952174,faiss,0,cluster p=2,1.0,2.0,
+cluster,2,4,100000,uniform,16,745.6194391938,faiss,0,cluster p=2,1.0,2.0,
+cluster,3,4,100000,uniform,1,113.18495886893193,faiss,0,cluster p=3,1.0,2.0,
+cluster,3,4,100000,uniform,4,349.88166302388316,faiss,0,cluster p=3,1.0,2.0,
+cluster,3,4,100000,uniform,16,536.1438566184498,faiss,0,cluster p=3,1.0,2.0,
+adaptive,0,4,100000,uniform,1,166.01929793377926,faiss,0,adaptive m=0.1,1.0,2.0,0.1
+adaptive,0,4,100000,uniform,4,514.4475521363171,faiss,0,adaptive m=0.1,1.0,2.0,0.1
+adaptive,0,4,100000,uniform,16,1252.1773799406915,faiss,0,adaptive m=0.1,1.0,2.0,0.1
+adaptive,0,4,100000,uniform,1,153.60605458541832,faiss,0,adaptive m=0.15,1.0,2.0,0.15
+adaptive,0,4,100000,uniform,4,606.6560665650935,faiss,0,adaptive m=0.15,1.0,2.0,0.15
+adaptive,0,4,100000,uniform,16,1216.965250104012,faiss,0,adaptive m=0.15,1.0,2.0,0.15
+adaptive,0,4,100000,uniform,1,131.26704219498674,faiss,0,adaptive m=0.2,1.0,2.0,0.2
+adaptive,0,4,100000,uniform,4,519.829291179739,faiss,0,adaptive m=0.2,1.0,2.0,0.2
+adaptive,0,4,100000,uniform,16,1051.2870381564105,faiss,0,adaptive m=0.2,1.0,2.0,0.2
+adaptive,0,4,100000,uniform,1,112.12626242398522,faiss,0,adaptive m=0.25,1.0,2.0,0.25
+adaptive,0,4,100000,uniform,4,439.9011937929241,faiss,0,adaptive m=0.25,1.0,2.0,0.25
+adaptive,0,4,100000,uniform,16,830.2719821567457,faiss,0,adaptive m=0.25,1.0,2.0,0.25
+adaptive,0,4,100000,uniform,1,95.77499251542639,faiss,0,adaptive m=0.3,1.0,2.0,0.3
+adaptive,0,4,100000,uniform,4,380.0554717564029,faiss,0,adaptive m=0.3,1.0,2.0,0.3
+adaptive,0,4,100000,uniform,16,681.373245089466,faiss,0,adaptive m=0.3,1.0,2.0,0.3
+hash,8,8,100000,uniform,1,66.28122850852071,faiss,0,hash (all N),1.0,2.0,
+hash,8,8,100000,uniform,4,134.14121039853552,faiss,0,hash (all N),1.0,2.0,
+hash,8,8,100000,uniform,16,186.1612302390404,faiss,0,hash (all N),1.0,2.0,
+cluster,1,8,100000,uniform,1,174.68624276401508,faiss,0,cluster p=1,1.0,2.0,
+cluster,1,8,100000,uniform,4,673.1306052427691,faiss,0,cluster p=1,1.0,2.0,
+cluster,1,8,100000,uniform,16,1281.5201905107297,faiss,0,cluster p=1,1.0,2.0,
+cluster,2,8,100000,uniform,1,133.5950852933198,faiss,0,cluster p=2,1.0,2.0,
+cluster,2,8,100000,uniform,4,456.3582547383448,faiss,0,cluster p=2,1.0,2.0,
+cluster,2,8,100000,uniform,16,734.6654115154703,faiss,0,cluster p=2,1.0,2.0,
+cluster,3,8,100000,uniform,1,114.2743221152925,faiss,0,cluster p=3,1.0,2.0,
+cluster,3,8,100000,uniform,4,372.0105787904903,faiss,0,cluster p=3,1.0,2.0,
+cluster,3,8,100000,uniform,16,525.6524713866725,faiss,0,cluster p=3,1.0,2.0,
+adaptive,0,8,100000,uniform,1,145.14158220260455,faiss,0,adaptive m=0.1,1.0,2.0,0.1
+adaptive,0,8,100000,uniform,4,557.2429025431974,faiss,0,adaptive m=0.1,1.0,2.0,0.1
+adaptive,0,8,100000,uniform,16,1032.5831616659252,faiss,0,adaptive m=0.1,1.0,2.0,0.1
+adaptive,0,8,100000,uniform,1,120.57975566465271,faiss,0,adaptive m=0.15,1.0,2.0,0.15
+adaptive,0,8,100000,uniform,4,463.4573496538024,faiss,0,adaptive m=0.15,1.0,2.0,0.15
+adaptive,0,8,100000,uniform,16,784.7776983759285,faiss,0,adaptive m=0.15,1.0,2.0,0.15
+adaptive,0,8,100000,uniform,1,100.22884701380354,faiss,0,adaptive m=0.2,1.0,2.0,0.2
+adaptive,0,8,100000,uniform,4,364.8967168964721,faiss,0,adaptive m=0.2,1.0,2.0,0.2
+adaptive,0,8,100000,uniform,16,547.026366041917,faiss,0,adaptive m=0.2,1.0,2.0,0.2
+adaptive,0,8,100000,uniform,1,84.66938196012696,faiss,0,adaptive m=0.25,1.0,2.0,0.25
+adaptive,0,8,100000,uniform,4,300.2381564116626,faiss,0,adaptive m=0.25,1.0,2.0,0.25
+adaptive,0,8,100000,uniform,16,477.2059135641686,faiss,0,adaptive m=0.25,1.0,2.0,0.25
+adaptive,0,8,100000,uniform,1,73.76306957578612,faiss,0,adaptive m=0.3,1.0,2.0,0.3
+adaptive,0,8,100000,uniform,4,249.7697965449226,faiss,0,adaptive m=0.3,1.0,2.0,0.3
+adaptive,0,8,100000,uniform,16,371.71478012686475,faiss,0,adaptive m=0.3,1.0,2.0,0.3

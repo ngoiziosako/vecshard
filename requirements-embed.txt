@@ -1,0 +1,4 @@
+# Only for scripts/embed.py (turning text into vectors). Heavy: pulls in PyTorch.
+# Easiest on a free Kaggle GPU notebook; then download the .npy files into data/.
+sentence-transformers[onnx]==6.1.0
+datasets

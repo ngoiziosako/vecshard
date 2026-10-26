@@ -1,0 +1,580 @@
+NGOIZI / VECSHARD - PROJECT LOG
+Partition strategy trade-offs in a distributed vector index
+(clustering-based sharding vs hash sharding)
+
+Last updated: 9 Oct 2026, 12:25 (Chicago time)
+(Round 2 - the follow-up experiments - is in sections 7 to 10.)
+Project folder: C:\path\to\project
+
+======================================================================
+1. WHAT HAS BEEN DONE
+======================================================================
+
+1.1 Planning
+  - Feasibility analysis of the proposal (architecture, system design,
+    risks, timeline).
+  - Free tool stack chosen and kept inside the proposal's scope:
+    Python, FAISS / hnswlib, PostgreSQL 16 + pgvector, gRPC,
+    scikit-learn (k-means), sentence-transformers (all-MiniLM-L6-v2),
+    Kaggle (free T4 GPU) for embeddings, pandas + matplotlib for results.
+
+1.2 The system that was built (folder "vecshard")
+  - Each shard is its own process, talked to over gRPC
+    (proto\shard.proto: Search, Insert, Stats, Reset, Finalize).
+  - Each shard has its own PostgreSQL database (vecshard_0, vecshard_1, ...).
+  - Two ways of splitting the data (routers.py):
+      HASH     - id is hashed; every query asks ALL shards.
+      CLUSTER  - k-means groups similar vectors (8 x N small clusters,
+                 packed evenly onto N shards); a query asks only the
+                 nearest p shards.
+  - The coordinator sends the query to the shards in parallel and
+    merges the top-10 answers (coordinator.py).
+  - Two search back-ends:
+      faiss     - FAISS HNSW in memory, PostgreSQL keeps the durable copy
+                  (and the shard can rebuild itself from PostgreSQL after
+                  a crash: --recover).
+      pgvector  - PostgreSQL itself does the search with a pgvector HNSW
+                  index (SQL: ORDER BY embedding <#> query LIMIT 10).
+  - Measured: recall@10 vs exact answers, p50/p95/p99 latency,
+    throughput at 1/4/16 clients, shards asked per query, bytes sent,
+    busiest-shard share, shard size balance (CV), and a "drift" test
+    where new-topic documents (TREC-COVID) are streamed in.
+  - Scripts: run_benchmark.py, plot_results.py, summarize.py, pg.py
+    (install/start/stop PostgreSQL), kaggle_embed.py / .ipynb, embed.py.
+  - Tests: 15 tests (10 core + 5 against the real PostgreSQL). All pass.
+
+1.3 Data (Kaggle)
+  - Kaggle notebook on a T4 GPU embedded MS MARCO passages with
+    all-MiniLM-L6-v2 (384 dimensions).
+  - Downloaded to data\ (with your permission):
+      msmarco_corpus.npy   1,000,000 vectors
+      msmarco_queries.npy      5,000 queries
+      msmarco_drift.npy      171,332 TREC-COVID vectors (new topic)
+      msmarco_manifest.json
+
+1.4 Benchmark runs completed (all in results\)
+  a) pg_scale_check   - synthetic 100K, pgvector, 4 shards (smoke test)
+       hash:          recall 1.000, 8.5 ms, 201 QPS
+       cluster p=1:   recall 0.977, 3.8 ms, 545 QPS
+  b) msmarco_faiss_pg - real data, 100K and 500K, N = 2 and 4,
+                        FAISS search + PostgreSQL storage
+       500K, N=4:  hash recall 0.992, p50 8.56 ms, 250 QPS
+                   cluster p=1 recall 0.701, 2.72 ms, 885 QPS (3.5x)
+                   cluster p=2 recall 0.869, 4.28 ms
+                   cluster p=3 recall 0.956, 6.10 ms
+  c) msmarco_pgvector - real data, 100K, N = 2 and 4,
+                        PostgreSQL/pgvector does the search
+       N=4:  hash         recall 0.996, 9.10 ms, 173 QPS
+             cluster p=3  recall 0.942, 6.19 ms, 278 QPS
+             cluster p=2  recall 0.846, 4.72 ms, 444 QPS
+             cluster p=1  recall 0.673, 3.88 ms, 703 QPS (4.1x hash)
+       N=2:  cluster p=2 = hash on recall (0.991), 439 vs 346 QPS
+       Drift (N=4): cluster size CV 0.004 -> 0.071, new-topic recall 0.836
+                    hash size CV stays ~0.005, new-topic recall 0.999
+
+1.5 Main conclusions so far
+  - Hash = accurate and always balanced, but every query pays for
+    every shard; latency grows and throughput falls as N grows.
+  - Cluster = fast and cheap (fewer shards, fewer bytes), but loses
+    recall unless you probe more shards. "p" is the dial.
+  - Cluster gets unbalanced and weaker when new topics stream in
+    (needs periodic re-clustering). Hash does not.
+  - Same pattern with FAISS and with pgvector, so it is caused by the
+    partition strategy, not the search engine.
+  - Real text clusters less cleanly than synthetic data, so recall
+    at p=1 is much lower on MS MARCO (~0.7) than on synthetic (~0.98).
+
+======================================================================
+2. ERRORS MET AND HOW THEY WERE FIXED
+======================================================================
+
+ 1. PyPI blocked in the cloud workspace.
+    Fix: all installs and runs done on your laptop instead.
+ 2. Two pip installs at once collided (WinError 32, file in use).
+    Fix: waited for the first install to finish, then re-ran.
+ 3. No PostgreSQL+pgvector build for Python 3.14 / PG18 on Windows
+    (pgserver wheel missing, pgvector not built for PG18).
+    Fix (you chose it): PostgreSQL 16 + pgvector 0.8.6 from conda-forge
+    via micromamba. Runs privately on port 5440 from .pg\data.
+ 4. micromamba put the env in .tools\mamba\envs\.pgenv, not .pgenv.
+    Fix: scripts\pg.py now looks in both places.
+ 5. "pg_ctl start" hung the console.
+    Fix: pg.py starts PostgreSQL as a detached process on Windows.
+ 6. pgvector returned its own Vector type, which numpy could not read.
+    Fix: _to_numpy() helper in storage.py.
+ 7. PostgreSQL chose a full table scan instead of the HNSW index on
+    small tables (so ef_search had no effect).
+    Fix: SET enable_seqscan = off on shard connections.
+ 8. Writes became ~200x slower (0.6 s -> 139 s per 20K rows) because an
+    old HNSW index was left on the table from an earlier pgvector run.
+    Fix: PgStore.truncate() now DROPs and recreates the table.
+ 9. Kaggle editor quirks: FileLink opened blocked new tabs; sidebar hidden
+    at narrow width. Fix: used HTML download links.
+10. File copies to the laptop sometimes reused a stale upload.
+    Fix: always copy via a fresh path and check the file's MD5.
+11. Laptop went offline / slept during the pgvector run (twice the
+    bridge dropped). First run died half way.
+    Fix: restarted PostgreSQL and re-ran the whole pgvector benchmark
+    as a background process (23:20 -> finished 23:44).
+12. "MCP Desktop Commander: couldn't start ... timed out" message.
+    Cause: the benchmark was using most of the CPU, so a second copy of
+    Desktop Commander started too slowly. Did not affect the run.
+
+======================================================================
+3. THINGS THAT WERE CHANGED (DESIGN / CODE DECISIONS)
+======================================================================
+
+  - Kept PostgreSQL and gRPC because the proposal asks for them
+    (after your note "stick to the given scope").
+  - Added a pgvector back-end so search can run inside PostgreSQL itself,
+    not just storage.
+  - HNSW index in PostgreSQL is built AFTER bulk loading (Finalize RPC),
+    as pgvector recommends; later inserts update it live. Build uses
+    maintenance_work_mem = 1GB and 2 parallel workers.
+  - Bulk loads use binary COPY (fast).
+  - Ground truth (exact answers) is cached so repeat runs are faster.
+  - Real-data drift inserts are capped at 20% of the dataset size.
+  - Embeddings saved as float16 to halve the download size
+    (converted back to float32 when loaded).
+  - New script summarize.py writes SUMMARY.md tables for each run.
+
+======================================================================
+4. OPEN ISSUES / THINGS TO WATCH
+======================================================================
+
+  - [RESOLVED 9 Oct, Exp 1a] msmarco_faiss_pg: hash, 500K, N=2, skewed
+    workload gave only 286 QPS. Rerun 3x: 677-688 QPS (uniform 633-694).
+    It was a one-off. Use the rerun value.
+  - [RESOLVED 9 Oct, Exp 1b] msmarco_pgvector: first index build 220 s.
+    Rerun: 86 s, in line with the others. It was the laptop warming up.
+  - [RESOLVED 9 Oct, Exp 1b] msmarco_pgvector: hash N=2 uniform p99
+    31 ms (one repeat even 50 ms). Rerun: 9.1, 9.3, 10.5 ms. One-off.
+  - All "nodes" are processes on ONE laptop, so network delay is near
+    zero. Real clusters would make hash's fan-out cost larger.
+    (shard.py has --delay-ms to simulate network delay.)
+  - pgvector run only covered 100K vectors (index builds are slow on a
+    laptop). FAISS run covered 100K and 500K.
+
+======================================================================
+5. WHAT CAN BE DONE NEXT
+======================================================================
+
+  (Items 2-6 of the original list were done on 9 Oct - see section 7.
+   Updated list of next steps: section 10.)
+
+======================================================================
+6. HOW TO RE-RUN (PowerShell, in the project folder)
+======================================================================
+
+  .\.venv\Scripts\python.exe scripts\pg.py start
+  .\.venv\Scripts\python.exe -m unittest discover -s tests
+  .\.venv\Scripts\python.exe scripts\run_benchmark.py --dataset msmarco --backend pgvector --sizes 100000 --nodes 2 4 --repeats 3 --queries 1000 --out msmarco_pgvector
+  .\.venv\Scripts\python.exe scripts\plot_results.py --out msmarco_pgvector
+  .\.venv\Scripts\python.exe scripts\summarize.py --out msmarco_pgvector
+  .\.venv\Scripts\python.exe scripts\pg.py stop
+
+  Keep the laptop awake while a benchmark runs (about 25 minutes for
+  the pgvector run above).
+
+
+######################################################################
+ROUND 2 - FOLLOW-UP EXPERIMENTS (9 Oct 2026, 00:02 - 02:20)
+######################################################################
+
+======================================================================
+7. WHAT WAS DONE IN ROUND 2
+======================================================================
+
+Every experiment has its OWN folder, its own plots (file names start
+with the experiment number) and its own RESULTS.md:
+
+  Exp  Folder in results\                 What it asks
+  ---  ----------------------------------  --------------------------------
+  1a   exp1_rerun_faiss_500k_n2            Was the 286 QPS a one-off?
+  1b   exp1_rerun_pgvector_100k_n2         Was the 220 s build / 31 ms p99?
+  2    exp2_network_delay                  How does hash's cost grow on a
+                                           real (delayed, jittery) network?
+  3    exp3_eight_shards                   2 -> 4 -> 8 shards
+  4    exp4_adaptive_probing               Ask 1 shard, more only if weak
+  5    exp5_recluster                      Re-cluster after new topics
+  6    exp6_docker                         Shards in Docker containers
+  6b   exp6_docker_rerun_n4                Rerun of Docker's 4-shard part
+
+  All together: results\EXPERIMENTS.md   (Exp 1 alone: results\exp1_RESULTS.md)
+  Logs: results\exp1_rerun.log, results\expN_*.log, run_all_experiments.log
+
+Settings for Exp 2-5: 100K MS MARCO vectors, FAISS search + PostgreSQL
+storage, 1000 test queries, 3 repeats (median), gRPC, one process per
+shard. Exp 1b used pgvector (search inside PostgreSQL).
+
+7.1 Results in one line each
+  Exp 1  Both odd results were one-offs (see section 4, now RESOLVED).
+  Exp 2  Busy network (+1 ms + random avg 2 ms): hash p99 grows with N
+         (14.7 -> 18.6 -> 22.6 ms for N = 2/4/8); cluster p=1 stays ~13 ms.
+         Measured extra delay matches the "slowest of k" formula
+         (avg = 2 x (1 + 1/2 + ... + 1/k) ms) for cluster; hash at N=4/8
+         measured less than predicted because the CPU was already the
+         bottleneck (delay overlaps with CPU queueing).
+  Exp 3  2 -> 8 shards: hash p50 2.9 -> 11.1 ms, QPS 866 -> 190.
+         Cluster p=1 flat (~2.2 ms, 1200-1350 QPS) but recall 0.78 -> 0.61.
+         At N=8 even asking 4 shards gives recall 0.90 only.
+         New topics: cluster size CV rises to 0.133 at N=8; hash ~0.008.
+  Exp 4  Adaptive probing beats fixed probing at the same average number
+         of shards asked: +3 to +5 recall points for margins 0.15-0.30
+         (only +1 point at m=0.10, N=4).
+         Price: queries needing a 2nd round wait two trips, so on the busy
+         network p99 is up to 6 ms worse than the cheapest fixed setting
+         with equal or better recall (about equal at m=0.10).
+         Saves work/throughput, not tail latency.
+  Exp 5  Incremental re-clustering moves only 10-13% of vectors and lifts
+         new-topic recall 0.836 -> 0.917 (N=4). Full re-clustering moves
+         74-90% for similar recall (0.914 at N=4, 0.863 at N=8) but the
+         best balance (CV 0.005-0.008). Normal-query recall unchanged.
+  Exp 6  Docker (4 shard containers, 1 pinned core each, PostgreSQL 18 +
+         pgvector 0.8.7 in a container, real container network):
+         same recall as local for every strategy (setup is correct).
+         Throughput = 51% (hash) to 57-58% (cluster) of local, so the
+         slowdown is similar and the hash-vs-cluster ranking holds.
+         Hash, 4 shards: 190 QPS in Docker vs 373 locally; cluster p=1:
+         723 vs 1274. Docker p99 is noisy for every strategy (e.g. hash
+         12.5-40.3 ms across repeats): compare p50 and QPS, not single p99s.
+  Also   Calibration (scripts\calibrate_adaptive.py, held-out queries
+         1000-1499): asking only the nearest shard misses at least one
+         true top-10 answer for 78% (N=4) / 85% (N=8) of real queries.
+
+======================================================================
+8. ERRORS MET IN ROUND 2 AND HOW THEY WERE FIXED
+======================================================================
+
+13. Docker and WSL are not installed.
+    Fix: everything prepared (scripts\exp6_docker.ps1,
+    docker\DOCKER_SETUP.txt); you install, then run it.
+14. Long waits through the laptop bridge time out after ~60 s
+    ("did not respond within 60s").
+    Fix: all runs started as background processes with logs; the logs
+    were checked with short calls and scheduled check-ins.
+15. Adaptive probing: a cluster-centre similarity and a result score are
+    on different scales, so a margin of 0 never asked a 2nd shard.
+    Fix: calibrated the margin on 500 held-out queries (never used in
+    the test) and swept m = 0.10 ... 0.30.
+16. Report charts: cluster p=2 and p=3 lines looked the same; a legend
+    covered bars; a label was clipped.
+    Fix: own dash pattern + marker fill per p, labels at line ends,
+    legend moved below, extra margins.
+17. The Exp 1a rerun started with the older run_benchmark.py (before
+    the "variant" column was added).
+    Fix: the report script handles both column layouts.
+18. PROJECT_LOG section 6 said "pytest", but the tests use Python's
+    built-in unittest. Fixed: python -m unittest discover -s tests
+    (18 tests, all pass, incl. real gRPC and PostgreSQL ones).
+19. Unexpected result, not a bug: in the smoke test incremental
+    re-clustering made balance WORSE on synthetic data (new clusters
+    are large and land whole on one shard). On real data it made
+    balance better (CV 0.071 -> 0.037). Worth one sentence in the report.
+20. Docker: the bridge shell could not find "docker" (Docker Desktop was
+    installed per user under AppData\Local\Programs\DockerDesktop and the
+    shell was older than the install, so not on its PATH).
+    Fix: scripts\exp6_docker.ps1 (and 6b) look for docker in that folder
+    when it is not on PATH.
+21. Docker: the first 4-shard run was disturbed - hash got slower every
+    repeat (p99 14 -> 29 -> 37 ms) and reached only 77 QPS (one
+    throughput measurement). Fix: reran the 4-shard part with 3
+    throughput measurements (Exp 6b): 181-197 QPS. Use the 6b numbers.
+22. DOCKER_SETUP.txt said to set CPUs in Docker Desktop > Settings >
+    Resources; with the WSL 2 backend that slider does not exist - WSL
+    gives Docker all CPUs by default (checked: docker info -> CPUs: 4).
+
+======================================================================
+9. CODE CHANGES IN ROUND 2
+======================================================================
+
+  vecshard\shard.py        --jitter-ms: random extra delay per search
+                            (exponential), on top of --delay-ms.
+  vecshard\cluster.py      passes jitter_ms to each shard process.
+  vecshard\routers.py      ClusterRouter.ranked_shards() (all shards,
+                            nearest first, with best centre similarity);
+                            ClusterRouter.extend() (incremental
+                            re-clustering: new clusters from recent data,
+                            old clusters stay, new ones go to the
+                            emptiest shards).
+  vecshard\coordinator.py  adaptive probing (2 rounds max), "rounds"
+                            counted per query; shared _ask/_merge helpers.
+  scripts\run_benchmark.py new flags: --strategies (hash/cluster/adaptive)
+                            --concurrency --tp-repeats --delay-ms
+                            --jitter-ms --adaptive-margins --max-probe
+                            --recluster none|incremental|full.
+                            New columns: variant, margin, delay_ms,
+                            jitter_ms, second_round_share, rounds.
+                            New output: recluster.csv. Run names include
+                            the network setting (e.g. _d1j2_).
+  docker\gen_compose.py    one database per shard; --jitter-ms.
+  NEW scripts\calibrate_adaptive.py, scripts\report_experiments.py,
+      scripts\exp1_rerun.ps1 ... exp6_docker.ps1,
+      scripts\run_all_experiments.ps1, docker\DOCKER_SETUP.txt
+  tests\test_vecshard.py   +3 tests (adaptive fan-out, ranked shards,
+                            incremental re-clustering). 18 tests total.
+
+======================================================================
+10. OPEN ISSUES AND WHAT CAN BE DONE NEXT
+======================================================================
+
+  Open / caveats
+  - Exp 6 (Docker) done. Docker tail latency (p99) is noisy on this
+    laptop; use p50 and throughput when comparing with the local runs.
+  - 8 shards share 4 CPU threads: 8-shard latencies are pessimistic,
+    and hash suffers most from it.
+  - Re-cluster "rebuild s" is an upper bound (all shards reloaded);
+    "vectors moved" is the fair cost measure.
+  - Exp 2-5 used FAISS search (pgvector index builds take minutes each).
+
+  Next steps
+  1. (done) Exp 6 in Docker.
+  2. Results write-up from results\EXPERIMENTS.md.
+  3. Combine ideas: adaptive probing + incremental re-clustering, and a
+     rule that re-clusters automatically when size CV passes a limit.
+  4. Repeat Exp 2 on Docker (real network stack + simulated delay).
+
+  Docker:  powershell -ExecutionPolicy Bypass -File scripts\exp6_docker.ps1
+           (Docker Desktop must be open; ~15 min; shuts containers down after)
+  Re-run any experiment (PowerShell, project folder):
+    powershell -ExecutionPolicy Bypass -File scripts\exp2_network_delay.ps1
+    (exp3_eight_shards / exp4_adaptive_probing / exp5_recluster likewise)
+    .\.venv\Scripts\python.exe scripts\report_experiments.py
+  All of 2-5 in a row (~1h45): scripts\run_all_experiments.ps1
+
+
+
+14. HANDS-ON GUIDE (9 Oct)
+  - Wrote the Phase 1 & 2 hands-on guide.
+  - NEW: scripts\phase1_baseline.py - single-node baseline (exact FAISS vs HNSW,
+    prints recall@10, p50/p99 latency, QPS). Run: python scripts\phase1_baseline.py --size 100000
+
+
+======================================================================
+15. ROUND 4: FAIR COMPARISON AT EQUAL RECALL (20 Oct)
+======================================================================
+Why: the earlier headline ("cluster p=1 is 3x faster than hash") compared a
+strategy finding ~67% of the true neighbours with one finding ~99%. Not fair.
+
+Code changes (all tests pass: 21 run, 0 skipped on the laptop):
+  - vecshard/routers.py: boundary replication (ClusterRouter replicate_frac).
+    The X% of vectors closest to a border between two shards are ALSO stored
+    on their second-nearest shard. Primary placement and routing unchanged.
+  - vecshard/coordinator.py: inserts store the extra copies; merge drops
+    duplicate ids when two shards return the same vector.
+  - scripts/run_benchmark.py: --ef-sweep (hash gets its own speed/quality
+    curve) and --replicate; new columns ef_search, replicate, stored_copies.
+  - scripts/tradeoff_analysis.py (NEW): equal-recall table, recall-vs-QPS
+    plot, 95% confidence intervals (recall: bootstrap over queries; p50/p99
+    and QPS: t-interval over repeats), says when a difference is only noise.
+  - scripts/report_experiments.py: new Experiment 8 section, plus the same
+    equal-recall view applied to the earlier laptop run.
+  - scripts/exp8_fair_comparison.ps1 (NEW): runs Experiment 8 (~75 min).
+  - tests/test_vecshard.py: +3 replication tests (21 total).
+
+Experiment 8: 100K MS MARCO, FAISS + PostgreSQL, 2/4/8 shards, uniform
+queries, 5 repeats x 1,000 queries, throughput 3 repeats. Results in
+results/exp8_fair_comparison/RESULTS.md. Ran 19:52-21:06, no errors.
+
+Main findings (QPS at 16 clients):
+  - 2 shards: hash is as fast or faster at equal recall (>=0.95: hash ef=64
+    759 QPS vs best clustered 664 QPS - hash clearly faster).
+  - 4 shards, recall >=0.90: hash ef=16 424 QPS vs cluster p=3 452 QPS -
+    NO CLEAR WINNER (95% intervals overlap).
+  - 4 shards, recall >=0.95: cluster+10% replication p=3 450 QPS vs hash
+    ef=64 355 QPS - clustered clearly faster (1.27x), because replication
+    lifts p=3 recall from 0.942 to 0.953.
+  - 8 shards (laptop, pessimistic): clustered clearly faster at >=0.90
+    (334 vs 206 QPS, 1.62x) but no clustered setting up to p=4 reaches 0.95.
+  - Replication at p=1: +0.03 to +0.07 recall for 1.1x-1.2x storage.
+    Helps, but p=1 recall stays at or below 0.85: not a full fix.
+  - The earlier laptop run re-read the same way: at 4 shards and recall
+    >=0.90, cluster's lead shrinks from ~3x (p=1) to at most 1.35x.
+  Bottom line: clustering's speed win is real only when there are enough
+  shards (4+) and the recall target is moderate; it is NOT 3x at equal quality.
+
+Errors in round 4:
+35. Test output vanished: PowerShell 5.1 piping a native program's stderr.
+    Fix: run through cmd and redirect to a log file (results/test_exp8.log).
+36. pandas: tp.size is the table's element count, not the "size" column, so
+    no throughput rows matched. Fix: tp["size"].
+37. A p99 95% interval went below zero (one slow repeat). Fix: times and
+    rates are clipped at 0.
+38. PostgreSQL was stopped (laptop had restarted). Fix: scripts\pg.py start.
+Note: results/_tmp_bundle/earlier.tgz is a copy of Exp 3/7 results made for
+the analysis; it can be deleted.
+
+
+======================================================================
+16. ROUND 5: THREE-AGENT CODE QUALITY PASS (22 Oct)
+======================================================================
+Team: a test writer, a code tidier and an independent reviewer. Rule: no
+change may alter any result.
+
+Test writer: 98 new tests (21 -> 119), in tests/test_analysis.py,
+  test_coordinator.py, test_routers.py, test_metrics.py, test_benchmark_cli.py
+  and tests/golden/exp8_fair_comparison.csv (Experiment 8's numbers must be
+  reproduced exactly). On the laptop: 119 tests, 0 skipped, all pass.
+
+Code tidier (no behaviour change):
+  - run_benchmark.py: the 212-line main() split into short named steps
+    (apply_overrides, plan_builds, plan_settings, load_layout,
+    measure_setting, measure_drift, run_build); no global variable.
+  - tradeoff_analysis.py: load() split into helpers, named keys.
+  - coordinator.py: one _stats() helper; docstrings everywhere.
+  - README.md: new "Project layout" and "Reproducing the experiments"
+    sections; quick start now works without PostgreSQL (--no-pg); Docker
+    command fixed; outdated claims corrected.
+
+Proof nothing changed: all report files (EXPERIMENTS.md, exp3/exp8
+RESULTS.md, fair_comparison.csv) byte-identical before and after; a
+reference benchmark grid (hash/cluster/adaptive, replication, both
+workloads) gives identical recall, shards, bytes and shard sizes; the
+reviewer also compared old vs new code on drift, re-clustering, delay and
+ef-sweep runs (identical apart from timings).
+
+Backup of the old versions: _backup_pre_refactor/code_before_refactor_2026-10-22.tgz
+
+Reviewer findings NOT fixed yet (they would change numbers; to decide):
+  a. Recall confidence intervals are ~2x too narrow: the 5 repeats re-draw
+     the same ~1,000 queries, but the bootstrap treats them as independent.
+     No table cell or verdict changes, but the intervals should be fixed.
+  b. "Equal recall" is "at least the target": hash's cheapest setting is
+     already at 0.94-0.96 recall; cluster was not swept over efSearch, and
+     p stopped at 4 (so "0.95 not reached at 8 shards" is a grid limit).
+  c. All hash runs happened before all cluster runs (19:53-20:16 vs
+     20:20-21:04): any slowdown of the laptop would be mixed up with the
+     strategy. Better: interleave or randomise run order.
+  d. Throughput seems capped by the Python coordinator (~1,100-1,200 QPS
+     for cluster p=1 at every N).
+  e. Smaller: t-value 1.96 used for more than 10 repeats; stored_copies
+     lookup ignores size; some labels collide if cluster is swept over ef.
+  Reviewer's suggested wording: clustering's advantage at matched recall
+  grows with shard count; clear only at 8 shards (~1.5x at >=0.90); at 4
+  shards small and dependent on boundary replication; at 2 shards hash is
+  as fast or faster. One build, one machine, hash and cluster measured in
+  separate sessions.
+
+
+======================================================================
+17. ROUND 6: HONEST STATISTICS + EXPERIMENT 9 (22 Oct)
+======================================================================
+Why: two independent reviews of Experiment 8 found its comparison flattered
+clustering and its recall intervals were too narrow. You chose: fix the
+analysis AND rerun Experiment 8 carefully. Every change is listed here.
+
+A. Analysis (scripts/tradeoff_analysis.py), now "analysis version 3"
+  1. Recall interval over DISTINCT queries (each averaged over the runs it
+     appeared in). Repeats re-draw the same ~1,000 queries; v1 counted them
+     as new, so intervals were ~2.2x too narrow.
+  2. Exact t-values (scipy) for any number of runs (v1: 1.96 above 10).
+  3. QPS smoothed to be non-increasing in efSearch and p (isotonic
+     regression, column qps_m). More work per query cannot be faster.
+  4. QPS at EXACTLY the target recall, read off each strategy's best curve
+     (Pareto frontier) by interpolating TIME per query (1/QPS). Before:
+     "fastest setting at or above the target" compared hash at 0.99 with
+     cluster at 0.95; interpolating QPS itself flattered clustering.
+  5. Bound markers: ">=" (even the cheapest setting overshoots the target:
+     lower bound), ratio "<=" / ">=", "?" when both sides are bounds.
+  6. Round mode (--round-size, Exp 9): round = one k-means layout with both
+     strategies in random order. Recall interval adds layout variance;
+     latency/QPS use round means; strategies compared ROUND BY ROUND
+     (paired t-test on log ratios). paired_tests.csv is written.
+  7. PRIMARY comparisons fixed BEFORE any Exp 9 result was looked at:
+     plain cluster vs hash at recall 0.95 and 0.97 (3 shard counts = 6
+     tests), Holm-corrected; "clearly" = corrected p < 0.05 AND all rounds
+     agree. Replication and recall 0.90 are EXPLORATORY (uncorrected p).
+  8. One-sided test when one side is only a bound (only the direction the
+     bound allows can be concluded). Ties on the smoothed curve are kept
+     (a tie had been wrongly reported as a bound - found by the test writer).
+  9. Smaller fixes: build data matched on size and strategy too; distinct
+     colours for any replication share; no crash without throughput data;
+     a strategy reaching a target that hash cannot is now reported.
+ 10. Exp 8 report: no significance test (all its hash runs came before its
+     cluster runs) - results presented as preliminary.
+  Exp 8 numbers under v3 (4 shards, recall exactly 0.95): hash 416 QPS,
+  cluster 1.04x, +10% replication 1.09x, +20% 1.13x. 8 shards at 0.90:
+  cluster <= 1.54x (hash only a lower bound). 2 shards at 0.95: cluster
+  0.86x (hash faster).
+
+B. Benchmark (scripts/run_benchmark.py)
+  - --rep-offset K: repeat numbers (and query seeds, tp_rep) start at K, so
+    a further round can be added to the same results folder.
+  - --router-seed S: k-means seed for the cluster router.
+  - Refuses to start if any run it would write already exists (before: a
+    rerun silently mixed old and new rows).
+  - config_used*.yaml is never overwritten (adds _2, _3 ...). NOTE: this
+    last change was copied to the laptop AFTER Experiment 9, so in
+    results\exp9_fair_rerun only the last block's config of each round
+    survived; the settings are fully given by exp9_fair_rerun.ps1.
+  - exp1_rerun.ps1 / exp6_docker.ps1 now delete their folders first
+    (otherwise the new refusal would stop a rerun).
+
+C. New experiment: scripts\exp9_fair_rerun.ps1 -> results\exp9_fair_rerun
+  3 rounds; in each, six blocks (hash / cluster x 2, 4, 8 shards) in a
+  seeded random order; k-means seed 42/43/44; hash efSearch 16/32/64/128;
+  cluster efSearch 16/64, p = 1..N, replication 0% / 20%; per setting and
+  round: 2 latency runs x 1,000 queries + 1 throughput run at 16 clients.
+
+D. Tests: 122 -> 194 (tests\test_rounds.py new; tests\test_analysis.py
+  rewritten for v3, key numbers hand-checked before pinning; golden file
+  regenerated). On the laptop: all pass.
+
+E. Other: requirements.txt lists scipy; setup.ps1 suggests --no-pg;
+  README: Experiment 9, test_rounds, analysis v3.
+
+Errors in round 6:
+39. The test writer pinned analysis v2 while v3 was being written;
+    tests were then retargeted to v3 (no harm, just extra work).
+40. Frontier dropped settings that tied after smoothing, turning exact
+    values into "at least" bounds. Fixed (ties kept).
+41. findings() crashed on folders without throughput.csv; two unusual
+    replication shares could get the same chart colour. Fixed.
+
+F. Experiment 9 results (finished 23 Oct 10:40, analysis v3, 3 rounds)
+  Report: results\exp9_fair_rerun\RESULTS.md (+ paired_tests.csv,
+  fair_comparison.csv, plots\exp9_recall_vs_qps.png).
+  Config files: round 0 kept only config_used.yaml (old script, see B);
+  rounds 1 and 2 kept all six (config_used_repoff2*.yaml, _repoff4*.yaml).
+  Primary comparisons (fixed in advance; paired t-test on log ratios over
+  the 3 rounds, Holm-corrected) - plain cluster vs hash at exact recall:
+    2 shards 0.95: 0.90x (rounds 0.81 0.86 1.10)  Holm p 1.000  no clear diff
+    2 shards 0.97: 0.85x (rounds 0.82 0.78 1.06)  Holm p 1.000  no clear diff
+    4 shards 0.95: 0.97x (rounds 1.02 0.98 0.93)  Holm p 1.000  no clear diff
+    4 shards 0.97: 0.95x (rounds 0.94 1.01 0.95)  Holm p 1.000  no clear diff
+    8 shards 0.95: <=1.19x (hash only a lower bound) - cannot tell
+    8 shards 0.97: 1.05x (rounds 0.87 1.08 1.18)  Holm p 1.000  no clear diff
+  Hash QPS at target: 2 sh 617 (0.95); 4 sh 339 (0.95), 328 (0.97);
+  8 sh 150 (0.97), 138 (0.99).
+  Exploratory (uncorrected p):
+    cluster+rep20%: 4 sh 0.95 -> 1.16x (1.15 1.12 1.16, p 0.005);
+                    8 sh 0.97 -> 1.26x (1.26 1.13 1.38, p 0.063);
+                    2 sh slower than hash (0.83x at 0.95, 0.76x at 0.97).
+    recall 0.90 (hash only a lower bound): cluster <=1.04x / <=1.21x /
+      <=1.64x for 2/4/8 shards; rep20% <=1.46x (4), <=1.80x (8).
+    recall 0.99: cluster 1.06x (4 sh), 1.02x (8 sh); 2 sh cannot reach it.
+    Replication at p=1: +0.05..+0.07 recall for 1.2x storage.
+  CONCLUSION: at equal recall >= 0.95, plain clustering is not faster
+  than hash on 2-8 shards on this laptop (0.85-1.05x, no clear
+  difference). 20% boundary replication gives a small, consistent gain at
+  4-8 shards (exploratory). Large clustering gains appear only at lower
+  recall, where they are upper bounds. Exp 8 agreed at 2 and 4 shards; its
+  8-shard advantage shrinks to "no clear difference" at 0.95-0.97.
+
+G. Final check: all 194 tests pass on the laptop (23 Oct, 112 s, 0
+  skipped; results\test_final.log). Handover doc updated with the Exp 9
+  results, Start here, Results table, Limitations and Change log.
+
+Errors during the Experiment 9 run:
+42. Resuming with -Rounds 1,2 through "powershell -File" turned an int[]
+    parameter into the single number 12. Stopped only that run's own
+    process tree and its orphan shard processes (by exact PID), moved its
+    stray files to _set_aside_wrong_start_23oct. Fix: -Rounds is now text,
+    split inside the script.
+43. The second resume ran on battery (about 40% slower). Stopped, partial
+    rows moved to _set_aside_round1_on_battery_23oct, restarted at 09:21
+    after the laptop was plugged in. Lesson: check power before a long run.
+44. 22 Oct 22:43 the laptop disconnected during round 1 and the run died.
+    Round 0 was complete and kept; partial round 1 moved to
+    _set_aside_round1_partial; rounds 1-2 rerun whole with -Keep.
+  No rows from any stopped attempt are in the reported results.

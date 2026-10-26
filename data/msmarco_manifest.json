@@ -1,0 +1,24 @@
+{
+  "model": "sentence-transformers/all-MiniLM-L6-v2",
+  "device": "cuda",
+  "dtype": "float16",
+  "normalized": true,
+  "corpus_source": "mteb/msmarco",
+  "corpus": {
+    "rows": 1000000,
+    "dim": 384,
+    "seconds": 576.4
+  },
+  "queries": {
+    "rows": 5000,
+    "dim": 384,
+    "seconds": 0.5
+  },
+  "drift_source": "mteb/trec-covid",
+  "drift": {
+    "rows": 171332,
+    "dim": 384,
+    "seconds": 169.3
+  },
+  "total_minutes": 15.0
+}
