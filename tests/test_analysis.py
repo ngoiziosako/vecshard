@@ -1547,9 +1547,11 @@ class TestReport(unittest.TestCase):
             md = ta.report(folder, "R", [], "r.png", round_size=2)
             pt = pd.read_csv(folder / "paired_tests.csv")
             fc = pd.read_csv(folder / "fair_comparison.csv")
+            sens = pd.read_csv(folder / "sensitivity.csv")
         self.assertIn(ta.METHOD_NOTE[0] + "\n\n" + ta.ROUND_NOTE[0] + "\n\n## What the numbers say", md)
         self.assertEqual(self.heads(md), [
-            "# R", "## What the numbers say", "## Warning: incomplete configurations",
+            "# R", "## What the numbers say", "## How sure is this? Intervals and sensitivity checks",
+            "## Warning: incomplete configurations",
             "## Throughput at exactly the target recall",
             "## Descriptive: fastest measured setting that reaches each target",
             "## Every setting with 95% confidence intervals"])
@@ -1559,6 +1561,8 @@ class TestReport(unittest.TestCase):
         self.assertEqual(len(pt), 6)
         self.assertEqual(pt.ratios[2], "1.2262;1.2343;1.2174")
         self.assertIn("round_ids", fc.columns)
+        self.assertEqual(sorted(sens.method.unique()), ["hull", "reported"])     # no mean_ms: no cross-fit
+        self.assertEqual(len(sens), 12)
 
     def test_none_without_data(self):
         with tempfile.TemporaryDirectory() as d:

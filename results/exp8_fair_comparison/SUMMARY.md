@@ -1,4 +1,27 @@
-# Experiment 8 summary
+# Experiment 8 summary - SUPERSEDED, do not quote
+
+> **Superseded (note added 13 Nov 2026). Do not use the numbers or conclusions below.**
+>
+> This summary was written on 20 Oct with the first version of the analysis. Two independent
+> reviews found that it flattered clustering, and the conclusions below no longer hold:
+>
+> - "Clearly faster" here only meant that two confidence intervals did not overlap, and those
+>   intervals were about twice too narrow. Every hash run also came before every cluster run,
+>   so a slowdown of the laptop could not be told apart from a strategy difference.
+> - It compared the fastest setting *at or above* the target, i.e. hash at recall 0.99 with
+>   cluster at 0.95.
+> - With the corrected analysis the same data give, at 4 shards and recall exactly 0.95,
+>   cluster **1.04x** hash (not 1.27x); the 1.62x at 8 shards is an upper bound at recall 0.90
+>   (<= 1.54x), with no significance test possible.
+> - Experiment 9 repeated the comparison in 3 rounds with random order: at recall 0.95-0.97
+>   plain clustering was 0.88-1.04x hash, with intervals too wide to call a winner at 2 and 8
+>   shards and within about 12% at 4 shards.
+>
+> Use instead: `results/exp8_fair_comparison/RESULTS.md` (corrected analysis of this data),
+> `results/exp9_fair_rerun/RESULTS.md` and `results/exp9_summary.md`.
+> The text below is kept only as a record of what was first written.
+
+
 
 Run 20 Oct 2026 on the laptop. Full tables: `results/exp8_fair_comparison/RESULTS.md`. Chart: `results/exp8_fair_comparison/plots/exp8_recall_vs_qps.png`.
 

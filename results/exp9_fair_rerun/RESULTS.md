@@ -30,6 +30,37 @@
 - **8 shards, recall exactly 0.97:** hash 150 QPS; cluster 1.05x hash (rounds: 0.87, 1.08, 1.18; geometric mean 1.04x; paired test, Holm-corrected p = 1.000) - **no clear difference**; cluster+rep20% 1.26x hash (rounds: 1.26, 1.13, 1.38; geometric mean 1.25x; paired test, uncorrected p = 0.063) - no clear difference.
 - **8 shards, p=1, rep20%:** recall 0.590 -> 0.641 (+0.051) for 1.20x storage; QPS 881 -> 801.
 
+## How sure is this? Intervals and sensitivity checks
+
+Each cell is the geometric mean over the rounds of (clustered speed / hash speed) at the same recall, with a 95% interval in brackets. **The interval is the result**: "no clear difference" above means the test found nothing, not that the two strategies are equal. An interval from 0.6 to 1.4 cannot tell a 40% loss from a 40% gain. "<=" / ">=" mark bounds (one side's cheapest setting is already above the target).
+
+- **as reported**: the comparison above (best curve through neighbouring settings).
+- **convex hull**: the same, but the best curve is the convex hull of time per query against recall. Mixing two settings is what interpolating time means, and then any two settings may be mixed, not only neighbours.
+- **cross-fitted latency**: the settings are chosen on one latency run and their cost is measured on the other, so picking the best of many noisy values cannot flatter a strategy (cluster has more settings to pick from than hash). Cost here is the mean time of a query sent on its own, not QPS at 16 clients, so it answers a slightly different question; the last column shows the recall the chosen settings actually reached.
+
+These are checks made after the results were seen; none of them is a pre-registered test. Where the three columns agree, the conclusion does not depend on the analysis. Where they disagree, it does, and should be reported as such.
+
+| N | target | family | as reported | convex hull | cross-fitted latency | recall reached (hash / family) |
+|---|---|---|---|---|---|---|
+| 2 | 0.90 | cluster | <= 1.02x [0.67, 1.55] | <= 1.05x [0.73, 1.52] | <= 0.94x [0.62, 1.41] | 0.937 / 0.900 |
+| 2 | 0.90 | cluster+rep20% | <= 1.02x [0.63, 1.66] | <= 1.06x [0.64, 1.76] | <= 0.79x [0.68, 0.92] | 0.937 / 0.899 |
+| 2 | 0.95 | cluster | 0.91x [0.61, 1.36] | 0.93x [0.64, 1.35] | 0.84x [0.57, 1.24] | 0.950 / 0.950 |
+| 2 | 0.95 | cluster+rep20% | 0.83x [0.48, 1.44] | 0.86x [0.48, 1.54] | 0.77x [0.56, 1.04] | 0.950 / 0.949 |
+| 2 | 0.97 | cluster | 0.88x [0.59, 1.31] | 0.89x [0.60, 1.32] | 0.80x [0.50, 1.29] | 0.970 / 0.970 |
+| 2 | 0.97 | cluster+rep20% | 0.77x [0.39, 1.53] | 0.78x [0.38, 1.58] | 0.76x [0.50, 1.17] | 0.970 / 0.969 |
+| 4 | 0.90 | cluster | <= 1.20x [1.07, 1.34] | <= 1.20x [1.08, 1.34] | <= 1.29x [1.07, 1.54] | 0.947 / 0.900 |
+| 4 | 0.90 | cluster+rep20% | <= 1.44x [1.38, 1.51] | <= 1.47x [1.36, 1.59] | <= 1.45x [1.23, 1.71] | 0.947 / 0.900 |
+| 4 | 0.95 | cluster | 0.98x [0.87, 1.10] | 1.01x [0.96, 1.06] | <= 1.07x [0.86, 1.32] | 0.950 / 0.950 |
+| 4 | 0.95 | cluster+rep20% | 1.14x [1.10, 1.19] | 1.16x [1.09, 1.23] | <= 1.20x [1.01, 1.43] | 0.950 / 0.950 |
+| 4 | 0.97 | cluster | 0.96x [0.88, 1.06] | 0.98x [0.89, 1.08] | 0.95x [0.81, 1.11] | 0.970 / 0.970 |
+| 4 | 0.97 | cluster+rep20% | 1.06x [0.96, 1.17] | 1.06x [0.96, 1.17] | 0.96x [0.54, 1.70] | 0.970 / 0.970 |
+| 8 | 0.90 | cluster | <= 1.50x [1.13, 1.98] | <= 1.65x [1.43, 1.90] | <= 1.60x [1.08, 2.37] | 0.963 / 0.899 |
+| 8 | 0.90 | cluster+rep20% | <= 1.78x [1.72, 1.84] | <= 1.84x [1.64, 2.07] | <= 1.77x [1.19, 2.64] | 0.963 / 0.900 |
+| 8 | 0.95 | cluster | <= 1.12x [0.78, 1.60] | <= 1.22x [1.20, 1.25] | <= 1.23x [0.87, 1.75] | 0.963 / 0.950 |
+| 8 | 0.95 | cluster+rep20% | <= 1.36x [1.16, 1.60] | <= 1.41x [1.27, 1.57] | <= 1.41x [0.95, 2.07] | 0.963 / 0.950 |
+| 8 | 0.97 | cluster | 1.04x [0.70, 1.53] | 1.08x [0.90, 1.30] | 1.09x [0.82, 1.45] | 0.970 / 0.970 |
+| 8 | 0.97 | cluster+rep20% | 1.25x [0.97, 1.61] | 1.25x [0.98, 1.59] | 1.27x [0.92, 1.77] | 0.970 / 0.970 |
+
 ## Throughput at exactly the target recall
 
 Each cell: queries per second on that strategy's best recall-vs-speed curve at exactly the target, and the ratio to hash at the same recall.

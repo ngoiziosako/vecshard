@@ -62,6 +62,7 @@ from vecshard.metrics import (coeff_of_variation, exact_topk,        # noqa: E40
 from vecshard.routers import ClusterRouter, make_router              # noqa: E402
 
 RESULTS = ROOT / "results"   # default output folder; --out picks a sub-folder of it
+WARMUP_QUERIES = 50          # unrecorded queries before every latency run
 
 
 def log(msg: str) -> None:
@@ -114,8 +115,11 @@ def latency_run(co: Coordinator, ds: D.Dataset, gt: np.ndarray, order: np.ndarra
     Writes one row per query to out/runs/<run_name>.csv and returns one summary
     row (the `tag` columns first, then latency percentiles, recall and traffic)."""
     rows = []
-    for _ in range(min(20, len(order))):           # warm-up, not recorded
-        co.search(ds.queries[order[0]])
+    # Warm-up, not recorded: different queries, so every shard asked by this
+    # setting has its index pages and its connection warm, not just the shards
+    # that one repeated query happens to reach.
+    for qi in order[: min(WARMUP_QUERIES, len(order))]:
+        co.search(ds.queries[qi])
     for qi in order:
         ids, _, st, shards = co.search(ds.queries[qi])
         rows.append({"query": int(qi), "recall": recall_at_k(ids, gt[qi]),
@@ -124,7 +128,8 @@ def latency_run(co: Coordinator, ds: D.Dataset, gt: np.ndarray, order: np.ndarra
                      "max_index_ms": st.max_index_ms, "nodes": st.nodes_contacted,
                      "messages": st.messages, "bytes_sent": st.bytes_sent,
                      "bytes_recv": st.bytes_recv, "rounds": st.rounds,
-                     "shards": "-".join(map(str, shards))})
+                     "shards": "-".join(map(str, shards)),
+                     "sum_index_ms": st.sum_index_ms})
     df = pd.DataFrame(rows)
     (out / "runs").mkdir(parents=True, exist_ok=True)
     df.to_csv(out / "runs" / f"{run_name}.csv", index=False)
@@ -272,7 +277,8 @@ def recluster_run(co: Coordinator, ds: D.Dataset, cfg: dict, n: int, strategy: s
             r = copy.deepcopy(base_router).extend(state["recent"], vecs)
         elif method == "full":
             r = ClusterRouter(n, over_factor=cfg["cluster_router"]["over_factor"],
-                              seed=cfg["seed"]).fit(vecs)
+                              seed=cfg["seed"]).fit(
+                vecs, sample_size=cfg["cluster_router"].get("train_sample", 100_000))
         else:
             raise ValueError(method)
         kmeans_s = time.perf_counter() - t0
@@ -352,6 +358,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--router-seed", type=int,
                     help="k-means seed for the cluster router (default: the main seed); vary it "
                          "between rounds to include layout-to-layout variation in the results")
+    ap.add_argument("--settle-s", type=float,
+                    help="after loading a layout: wait this many seconds, then send unrecorded "
+                         "queries to every shard, before the first measurement (lets background "
+                         "work from the load finish, so the first setting is not penalised)")
+    ap.add_argument("--shuffle-settings", action="store_true",
+                    help="measure the settings of each layout in a random order (seeded by the main "
+                         "seed + --rep-offset) instead of the fixed p / efSearch order")
     ap.add_argument("--workloads", nargs="+", choices=["uniform", "skewed"])
     ap.add_argument("--queries", type=int, help="queries per latency run")
     ap.add_argument("--out", help="results sub-folder, e.g. msmarco_pg (default: results/)")
@@ -410,6 +423,10 @@ def apply_overrides(cfg: dict, a: argparse.Namespace) -> dict:
     if a.queries:
         cfg["queries_per_run"] = a.queries
     cfg["rep_offset"] = a.rep_offset
+    if a.settle_s is not None:
+        cfg["settle_s"] = a.settle_s
+    if a.shuffle_settings:
+        cfg["shuffle_settings"] = True
     if a.router_seed is not None:
         cfg["router_seed"] = a.router_seed
     return cfg
@@ -580,6 +597,22 @@ def measure_drift(co: Coordinator, ex: RunContext, lay: Layout) -> None:
         append_csv(ex.out / "recluster.csv", rc)
 
 
+def settle(co: Coordinator, ex: RunContext, n: int, seconds: float) -> None:
+    """Pause after a load, then touch every shard with unrecorded queries.
+
+    Loading leaves background work behind (PostgreSQL flushing, memory being
+    paged in), which otherwise lands on whichever setting is measured first."""
+    log(f"   settling {seconds:g}s, then warming every shard ...")
+    time.sleep(seconds)
+    p, margin = co.probe, co.adaptive_margin
+    co.probe, co.adaptive_margin = n, None          # ask all n shards
+    try:
+        for q in ex.ds.queries[:200]:
+            co.search(q)
+    finally:
+        co.probe, co.adaptive_margin = p, margin
+
+
 def run_build(ex: RunContext, n: int, strategy: str, rep_frac: float) -> None:
     """Everything measured on one shard layout: build the router, start n shards,
     load the corpus, measure every query setting, then (optionally) drift."""
@@ -587,7 +620,8 @@ def run_build(ex: RunContext, n: int, strategy: str, rep_frac: float) -> None:
     t0 = time.perf_counter()
     router = make_router("cluster" if strategy == "adaptive" else strategy, n,
                          ex.ds.corpus, cfg["cluster_router"]["over_factor"],
-                         cfg.get("router_seed", cfg["seed"]), replicate_frac=rep_frac)
+                         cfg.get("router_seed", cfg["seed"]), replicate_frac=rep_frac,
+                         train_sample=cfg["cluster_router"].get("train_sample", 100_000))
     router_ms = (time.perf_counter() - t0) * 1000.0
     cluster = LocalCluster(n, ex.ds.dim, mode=cfg["network"]["mode"],
                            base_port=cfg["network"]["base_port"], backend=ix["backend"],
@@ -602,7 +636,17 @@ def run_build(ex: RunContext, n: int, strategy: str, rep_frac: float) -> None:
         efs = cfg["ef_sweep"] or [ix["ef_search"]]
         if strategy == "adaptive":
             co.max_probe = cfg.get("max_probe") or n
-        for p, margin, ef in plan_settings(strategy, n, cfg, efs):
+        settings = plan_settings(strategy, n, cfg, efs)
+        if cfg.get("shuffle_settings"):
+            rng = np.random.default_rng([cfg["seed"], cfg.get("rep_offset", 0), n,
+                                         int(strategy == "hash"), int(round(rep_frac * 1000))])
+            settings = [settings[i] for i in rng.permutation(len(settings))]
+            log("   setting order: " + ", ".join(
+                setting_labels(strategy, p, m, ef, rep_frac, bool(cfg["ef_sweep"]))[1]
+                for p, m, ef in settings))
+        if cfg.get("settle_s"):
+            settle(co, ex, n, float(cfg["settle_s"]))
+        for p, margin, ef in settings:
             measure_setting(co, ex, lay, p, margin, ef)
 
         co.adaptive_margin = None

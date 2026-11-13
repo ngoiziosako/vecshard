@@ -1,6 +1,6 @@
 # Experiment 6 - shards in Docker containers
 
-Each shard in its own Linux container pinned to one CPU core, PostgreSQL 18 + pgvector 0.8.7 in its own container, real container network between them. Compared with the local no-delay runs of Experiment 2 (shards as Windows processes, PostgreSQL 16). 100K vectors, uniform queries, median of 3 runs.
+Each shard in its own Linux container pinned to one CPU core, PostgreSQL 18 + pgvector 0.8.7 in its own container, a container network between them - all on the same laptop (Docker inside WSL), so this is separate processes and network stacks, not separate machines. Compared with the local no-delay runs of Experiment 2 (shards as Windows processes, PostgreSQL 16). 100K vectors, uniform queries. Latency and recall: median of 3 runs. Throughput: one measurement per setting.
 
 ## First Docker run (2 and 4 shards)
 
@@ -27,8 +27,8 @@ In this run hash with 4 shards got slower with every repeat (p99 14 -> 29 -> 37 
 
 Throughput spread over the 3 measurements: cluster p=1 721-732; cluster p=2 385-428; cluster p=3 268-293; hash (all N) 181-197 QPS.
 
-**Docker throughput as a share of local:** cluster p=1 57%; cluster p=2 57%; cluster p=3 58%; hash (all N) 51%. The slowdown is similar for every strategy (hash, which waits on every shard, loses a little more), so the hash-vs-cluster comparison holds in containers.
+**Docker throughput as a share of local:** cluster p=1 57%; cluster p=2 57%; cluster p=3 58%; hash (all N) 51%. At 4 shards the slowdown is similar for every strategy (hash, which asks every shard, loses a little more), so the order of the strategies is the same in containers. This was checked at 4 shards only.
 
 **p99 per repeat (min-max) in Docker:** cluster p=1 12.9-19.8 ms; cluster p=2 6.9-10.2 ms; cluster p=3 11.0-21.9 ms; hash (all N) 12.5-40.3 ms. Tail latency in Docker on this laptop is noisy for every strategy (Docker runs inside WSL, sharing 4 cores with Windows), so compare medians (p50) and throughput rather than single p99 values.
 
-What to read from it: the strategies keep the same order and the same recall in containers. Absolute times differ because the setups differ (Linux containers, one pinned core per shard, PostgreSQL 18, a real container network, Docker running inside WSL).
+What to read from it: the strategies keep the same order and the same recall in containers. Absolute times differ because the setups differ (Linux containers, one pinned core per shard, PostgreSQL 18, a container network, Docker running inside WSL). The containers share one laptop, so this does not show what separate machines would do.

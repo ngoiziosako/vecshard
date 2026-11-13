@@ -159,12 +159,16 @@ def serve(args: argparse.Namespace) -> None:
         def Stats(self, request, context):
             return pb2.StatsReply(shard_id=core.shard_id, count=core.count(), dim=core.dim,
                                   backend=core.backend, has_store=core.storage != "memory",
-                                  storage=core.storage)
+                                  storage=core.storage, instance=args.instance)
 
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=args.workers),
                          options=rpc.CHANNEL_OPTIONS)
     pb2_grpc.add_ShardServicer_to_server(Servicer(), server)
-    server.add_insecure_port(f"{args.host}:{args.port}")
+    # A port that is already taken (e.g. a shard left over from a crashed run)
+    # must end this process, not leave it running without a listening port.
+    if not server.add_insecure_port(f"{args.host}:{args.port}"):
+        raise SystemExit(f"shard {args.shard_id}: cannot listen on {args.host}:{args.port} "
+                         "(port already in use?)")
     server.start()
     log.info("shard %d listening on %s:%d (backend=%s, storage=%s)", args.shard_id,
              args.host, args.port, args.backend, core.storage)
@@ -196,6 +200,8 @@ def main() -> None:
                    help="PostgreSQL DSN; leave empty to run without durable storage")
     p.add_argument("--recover", action="store_true",
                    help="rebuild the index from PostgreSQL instead of starting empty")
+    p.add_argument("--instance", default="",
+                   help="token reported back in Stats; set by LocalCluster to recognise its own shards")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     serve(p.parse_args())
 

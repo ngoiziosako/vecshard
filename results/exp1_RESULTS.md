@@ -12,7 +12,7 @@ Earlier, skewed queries reached only 286 QPS at 16 clients versus 695 for unifor
 | uniform | 4 | 664 | 628 | 584-646 |
 | uniform | 16 | 695 | 676 | 633-694 |
 
-Skewed 679 vs uniform 676 QPS at 16 clients. **The low skewed number did not come back** - it was a one-off slowdown, so use the rerun value.
+Skewed 679 vs uniform 676 QPS at 16 clients. **The low skewed number was not reproduced in this rerun**, so use the rerun value. (One rerun cannot show what caused the earlier number.)
 
 Latency (median of 3 runs):
 

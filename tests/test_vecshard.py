@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,6 +21,9 @@ from vecshard.data import synthetic, workload  # noqa: E402
 from vecshard.metrics import coeff_of_variation, exact_topk, recall_at_k  # noqa: E402
 from vecshard.routers import ClusterRouter, HashRouter, make_router  # noqa: E402
 
+# Shard logs of test clusters go to the temp folder, not over the real results/logs/.
+TEST_LOGS = Path(tempfile.gettempdir()) / "vecshard_test_logs"
+
 DIM = 32
 
 
@@ -31,7 +35,8 @@ class Fixture(unittest.TestCase):
         cls.gt = exact_topk(cls.ds.corpus, cls.ds.queries, 10)
 
     def run_queries(self, router, n, probe, mode="inprocess"):
-        with LocalCluster(n, DIM, mode=mode, backend="flat", base_port=50151) as clients:
+        with LocalCluster(n, DIM, mode=mode, backend="flat", base_port=50151,
+                          log_dir=TEST_LOGS) as clients:
             co = Coordinator(router, clients, k=10, probe=probe)
             co.insert(self.ds.corpus, self.ids)
             sizes = co.shard_sizes()

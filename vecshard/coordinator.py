@@ -32,6 +32,8 @@ class QueryStats:
     slowest_shard_ms: float
     max_index_ms: float
     rounds: int = 1           # adaptive probing may ask a second round of shards
+    sum_index_ms: float = 0.0  # index time added over every shard asked: the search
+                               # work this query caused, whatever the call overhead
 
 
 class Coordinator:
@@ -93,6 +95,7 @@ class Coordinator:
             slowest_shard_ms=max((r.rpc_ms for r in results), default=0.0),
             max_index_ms=max((r.search_ms for r in results), default=0.0),
             rounds=rounds,
+            sum_index_ms=float(sum(r.search_ms for r in results)),
         )
 
     # ---------- queries ----------

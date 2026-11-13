@@ -12,7 +12,7 @@ local HNSW index, and compares two ways of splitting the data:
 |---|---|---|
 | Where a vector goes | `hash(id) mod N` | shard owning its nearest k-means cluster |
 | Shards asked per query | all N | only the nearest **p** (you choose p) |
-| Strength | balanced, never stale, asks every shard so it never misses a shard holding a neighbour | less fan-out, less traffic, more throughput |
+| Strength | balanced, never stale, asks every shard so it never misses a shard holding a neighbour | less fan-out and less traffic; more throughput at lower recall (at equal recall the two are close, see Experiment 9) |
 | Weakness | every query pays for the slowest of N shards | misses neighbours across cluster borders; hot spots; drift |
 
 Only the router differs between the two. Shards, network calls and the HNSW index
@@ -64,9 +64,10 @@ docker/              Experiment 6: shards in containers
 | `scripts/run_benchmark.py` | the full experiment grid → CSVs (command-line flags override `config.yaml`) |
 | `scripts/plot_results.py` | CSVs of one run → figures |
 | `scripts/summarize.py` | CSVs of one run → a one-page `SUMMARY.md` |
-| `scripts/tradeoff_analysis.py` | fair comparison at equal recall (analysis version 3): each strategy's best recall-vs-speed curve read at exactly a target recall, 95% intervals, round-by-round tests (Experiments 8 and 9) |
+| `scripts/tradeoff_analysis.py` | fair comparison at equal recall (analysis version 3): each strategy's best recall-vs-speed curve read at exactly a target recall, 95% intervals, round-by-round tests (Experiments 8 and 9); plus sensitivity checks (convex-hull curve, settings chosen on one run and measured on another, interval of the ratio) written to `sensitivity.csv` |
 | `scripts/report_experiments.py` | all experiment folders → plots, one `RESULTS.md` each, and `results/EXPERIMENTS.md` |
 | `scripts/exp*.ps1`, `scripts/run_all_experiments.ps1` | the exact commands behind each experiment (see [Reproducing the experiments](#reproducing-the-experiments)) |
+| `scripts/fanout_microbench.py` | the cost of a shard call that does no search work: empty shards, fan-out 1..N (explains the per-call limit on laptop throughput) |
 | `scripts/calibrate_adaptive.py` | picks the adaptive-probing margins on held-out queries (before Experiment 4) |
 | `scripts/phase1_baseline.py` | one machine, one index, no sharding: the baseline every sharded run is compared with |
 | `scripts/embed.py`, `scripts/kaggle_embed.py` / `.ipynb` | real text → embeddings (`.npy`), locally or on a free Kaggle GPU |
@@ -83,6 +84,8 @@ docker/              Experiment 6: shards in containers
 | `tests/test_benchmark_cli.py` | `run_benchmark.py` end to end: CSV columns, run names, pinned numbers |
 | `tests/test_rounds.py` | `--rep-offset` / `--router-seed` rounds, and refusing to overwrite existing runs |
 | `tests/test_analysis.py` | `tradeoff_analysis.py`: intervals, smoothing, interpolation, round-by-round tests, report wording, the Experiment 8 numbers (`tests/golden/`) |
+| `tests/test_review_fixes.py` | the fixes after the 23 Oct review: inserts not locked out by searches, efSearch per call (FAISS, also over gRPC), per-shard reply time, leftover-shard detection, empty clusters, new benchmark flags |
+| `tests/test_harness.py` | throughput runs, drift and re-clustering (CSV columns and the facts they must show), `report_experiments.py`, the Experiment 9 numbers (`tests/golden/`) |
 | `tests/test_postgres.py` | against a real PostgreSQL (skipped if none is running) |
 
 ## Quick start (Windows)
@@ -90,14 +93,21 @@ docker/              Experiment 6: shards in containers
 ```powershell
 cd "path\to\vecshard"
 powershell -ExecutionPolicy Bypass -File .\setup.ps1     # venv + packages + tests
-.\.venv\Scripts\python.exe scripts\run_benchmark.py --quick --no-pg
-.\.venv\Scripts\python.exe scripts\plot_results.py
+.\.venv\Scripts\python.exe scripts\run_benchmark.py --quick --no-pg --out quick_check
+.\.venv\Scripts\python.exe scripts\plot_results.py --out quick_check
 ```
 
 `--quick` runs a small grid (20,000 synthetic vectors, N = 2 and 4) in a few
 minutes. `--no-pg` skips PostgreSQL storage, so this works before PostgreSQL is
 set up; to include it, run `python scripts\pg.py install`, `init` and `start`
-first and drop `--no-pg`. Results land in `results/`; figures in `results/plots/`.
+first and drop `--no-pg`. Results land in `results/quick_check/`; figures in
+`results/quick_check/plots/`. The benchmark refuses to write over runs that already
+exist, so use a new `--out` name (or delete the folder) to run it again.
+
+The project was developed and tested with **Python 3.14**. `requirements.txt` names
+the packages; `requirements.lock.txt` lists the exact versions that produced the
+reported results (`pip install -r requirements.lock.txt` to match them: the k-means
+layouts, and so the numbers pinned in the tests, depend on the scikit-learn version).
 
 macOS / Linux: `python -m venv .venv && .venv/bin/pip install -r requirements.txt`,
 then the same commands with `.venv/bin/python`.
@@ -131,7 +141,7 @@ treat 8-shard latency as pessimistic; a bigger machine avoids that.
 
 | Output | Contents |
 |---|---|
-| `results/runs/<run name>.csv` | one row per query: recall, latency by stage, nodes, messages, bytes. Run name: `{strategy}[rep{X}]_p{p}[_ef{ef}]_n{N}_size{S}_{workload}[_d{delay}j{jitter}]_rep{r}` (adaptive: `adaptive_m{margin}` in place of `{strategy}_p{p}`), e.g. `cluster_p1_n4_size100000_uniform_rep0` |
+| `results/runs/<run name>.csv` | one row per query: recall, latency by stage, nodes, messages, bytes, index time summed over the shards asked (`sum_index_ms`). Run name: `{strategy}[rep{X}]_p{p}[_ef{ef}]_n{N}_size{S}_{workload}[_d{delay}j{jitter}]_rep{r}` (adaptive: `adaptive_m{margin}` in place of `{strategy}_p{p}`), e.g. `cluster_p1_n4_size100000_uniform_rep0` |
 | `results/summary.csv` | one row per run: p50/p95/p99 latency, recall@10, fan-out, bytes/query, busiest-shard share |
 | `results/throughput.csv` | queries per second at 1, 4, 16 concurrent clients |
 | `results/build.csv` | load time, per-vector insert cost, shard sizes and balance (CV) |
@@ -239,6 +249,7 @@ and, except where noted, the project's PostgreSQL running (`scripts\pg.py start`
 | 6. Shards in Docker | `scripts/exp6_docker.ps1`, rerun `scripts/exp6b_docker_rerun_n4.ps1` (needs Docker, see `docker/DOCKER_SETUP.txt`) | `results/exp6_docker/`, `results/exp6_docker_rerun_n4/` |
 | 8. Fair comparison at equal recall | `scripts/exp8_fair_comparison.ps1` | `results/exp8_fair_comparison/` |
 | 9. Careful rerun of 8 (random run order, 3 k-means layouts, cluster efSearch sweep, p up to N) | `scripts/exp9_fair_rerun.ps1` | `results/exp9_fair_rerun/` |
+| 10. Experiment 9 again with the review's fixes (independent random block order saved to `block_order.csv`, 10 rounds, matching efSearch grids, no PostgreSQL, settle time, shuffled settings) | `scripts/exp10_fair_rerun.ps1` | `results/exp10_fair_rerun/` (not run yet) |
 
 `scripts/run_all_experiments.ps1` runs experiments 2-5 one after another once
 Experiment 1 has finished: it waits for `EXP1 DONE` in `results/exp1_rerun.log`,

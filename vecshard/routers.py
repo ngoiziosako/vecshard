@@ -117,13 +117,20 @@ class ClusterRouter:
         return rows, shards
 
     def _pack(self, sizes: np.ndarray) -> np.ndarray:
-        """Greedy bin packing: biggest cluster first, onto the emptiest shard."""
+        """Greedy bin packing: biggest cluster first, onto the emptiest shard.
+
+        An empty cluster adds no load, so it goes to the shard holding the
+        fewest clusters instead. Otherwise every empty cluster would land on
+        the same shard and could leave another shard with no cluster at all
+        (it would then never receive a vector or a query)."""
         load = np.zeros(self.n_shards, dtype=np.int64)
+        held = np.zeros(self.n_shards, dtype=np.int64)
         mapping = np.zeros(len(sizes), dtype=np.int64)
         for c in np.argsort(-sizes):
-            s = int(np.argmin(load))
+            s = int(np.argmin(load)) if sizes[c] > 0 else int(np.argmin(held))
             mapping[c] = s
             load[s] += sizes[c]
+            held[s] += 1
         return mapping
 
     def _nearest_cluster(self, x: np.ndarray, chunk: int = 50_000) -> np.ndarray:
@@ -214,12 +221,13 @@ class ClusterRouter:
 
 
 def make_router(strategy: str, n_shards: int, train: np.ndarray | None = None,
-                over_factor: int = 8, seed: int = 42, replicate_frac: float = 0.0):
+                over_factor: int = 8, seed: int = 42, replicate_frac: float = 0.0,
+                train_sample: int = 100_000):
     if strategy == "hash":
         return HashRouter(n_shards)
     if strategy == "cluster":
         if train is None:
             raise ValueError("cluster strategy needs training vectors")
         return ClusterRouter(n_shards, over_factor=over_factor, seed=seed,
-                             replicate_frac=replicate_frac).fit(train)
+                             replicate_frac=replicate_frac).fit(train, sample_size=train_sample)
     raise ValueError(f"unknown strategy {strategy!r}")

@@ -105,6 +105,17 @@ def add_variant(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def runs_note(s: pd.DataFrame | None, tp: pd.DataFrame | None) -> str:
+    """How many measurements stand behind each number, read from the data:
+    "Latency and recall: median of 3 runs. Throughput: one measurement per setting." """
+    def reps(df, col):
+        return int(df[col].nunique()) if df is not None and col in df and len(df) else 1
+    k, m = reps(s, "rep"), reps(tp, "tp_rep")
+    lat = f"median of {k} runs" if k > 1 else "one run"
+    thr = f"median of {m} measurements" if m > 1 else "one measurement per setting"
+    return f"Latency and recall: {lat}. Throughput: {thr}."
+
+
 def summarise(s: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     """Median over repeats of recall, p50, p99, shards asked and bytes, per `keys` group."""
     return (s.groupby(keys, dropna=False)
@@ -149,9 +160,10 @@ def exp1() -> str | None:
                "Rerun with each throughput point measured 3 times:", "", table(t), ""]
         sk = new[(new.workload == "skewed") & (new.concurrency == new.concurrency.max())].qps.median()
         un = new[(new.workload == "uniform") & (new.concurrency == new.concurrency.max())].qps.median()
-        verdict = ("**The low skewed number did not come back** - it was a one-off slowdown, "
-                   "so use the rerun value." if sk >= 0.8 * un else
-                   "**The gap is still there**, so it is a real effect of the skewed query mix, not a one-off.")
+        verdict = ("**The low skewed number was not reproduced in this rerun**, so use the rerun value. "
+                   "(One rerun cannot show what caused the earlier number.)" if sk >= 0.8 * un else
+                   "**The gap is still there in this rerun**, so it is probably an effect of the skewed "
+                   "query mix.")
         md += [f"Skewed {sk:.0f} vs uniform {un:.0f} QPS at {new.concurrency.max()} clients. {verdict}", ""]
         s = read(fa, "summary.csv")
         if s is not None:
@@ -194,8 +206,8 @@ def exp2() -> str | None:
     md = ["# Experiment 2 - simulated network delay", "",
           "Every shard call waits before answering: *no delay*; *steady* (+2 ms every call); "
           "*busy* (+1 ms plus a random wait averaging 2 ms - most calls quick, a few slow). "
-          "100K MS MARCO vectors, FAISS search + PostgreSQL storage, uniform queries, "
-          "median of 3 runs.", ""]
+          "100K MS MARCO vectors, FAISS search + PostgreSQL storage, uniform queries. "
+          + runs_note(s, tp), ""]
     plots = []
     for metric, lab in (("p50", "typical latency p50 (ms)"), ("p99", "tail latency p99 (ms)")):
         fig, axes = plt.subplots(1, len(nets), figsize=(4.3 * len(nets), 3.6), sharey=True, squeeze=False)
@@ -254,11 +266,12 @@ def exp2() -> str | None:
                                  f"({h.p99[n] / c.p99[n]:.1f}x)")
             md += ["**On the busy network:** " + "; ".join(lines) + ".", ""]
             if len(h0):
-                md += ["Expected from the 'slowest of N' rule: with a random wait averaging "
+                md += ["For reference, the 'slowest of N' rule: with a random wait averaging "
                        f"{j:g} ms per call, the slowest of N calls averages about {j:g} x (1 + 1/2 + ... + 1/N) ms "
                        "extra - " + ", ".join(f"N={n}: {j * sum(1 / i for i in range(1, n + 1)):.1f} ms"
                                               for n in Ns) +
-                       ". Hash always waits for the slowest of N; cluster p=1 waits for one call.", ""]
+                       ". Hash always waits for the slowest of N; cluster p=1 waits for one call. "
+                       "The check below shows this rule over-predicts what was measured.", ""]
     except Exception as e:  # noqa: BLE001
         md += [f"(finding skipped: {e})", ""]
     # Check against theory: extra AVERAGE latency the busy network adds, measured vs predicted.
@@ -285,10 +298,12 @@ def exp2() -> str | None:
                        f"{j:g} ms, averages {j:g} x (1 + 1/2 + ... + 1/k) ms - the classic 'maximum of k "
                        "claims' result. Predicted = fixed part + that:", "",
                        table(pd.DataFrame(rows).sort_values(["N", "calls waited for"])), "",
-                       "Where measured is below predicted for hash at large N, the laptop's CPU was already "
-                       "the bottleneck (8 shard processes on 4 CPU threads): part of the network wait "
-                       "overlaps with time hash was already losing to CPU sharing. On real separate "
-                       "machines the two costs would add up, so hash would do worse than measured here.", ""]
+                       "**The formula over-predicts for hash**: measured extra latency is well below "
+                       "predicted at 4 and 8 shards. Without any delay, latency on this laptop already grows "
+                       "about linearly with the number of shards asked, which fits shards sharing 4 CPU "
+                       "threads (and a fixed cost per shard call) rather than waiting for one slow shard. So "
+                       "'waiting for the slowest shard' is one possible mechanism here, not a confirmed "
+                       "explanation of why hash is slower; separating the two needs separate machines.", ""]
     except Exception as e:  # noqa: BLE001
         md += [f"(theory check skipped: {e})", ""]
     md += [f"![]({p})" for p in plots] + [""]
@@ -310,8 +325,8 @@ def exp3() -> str | None:
                     on=["N", "variant"], how="left")
     Ns = sorted(g.N.unique())
     md = ["# Experiment 3 - eight shards", "",
-          "2, 4 and 8 shards on 100K MS MARCO vectors, FAISS search + PostgreSQL storage, "
-          "median of 3 runs. The laptop has 4 CPU threads, so at N=8 two shards share each thread: "
+          "2, 4 and 8 shards on 100K MS MARCO vectors, FAISS search + PostgreSQL storage. "
+          + runs_note(s, tp) + " The laptop has 4 CPU threads, so at N=8 two shards share each thread: "
           "treat the 8-shard latency as pessimistic.", ""]
     # recall vs shards asked, one panel per N
     fig, axes = plt.subplots(1, len(Ns), figsize=(4.0 * len(Ns), 3.6), sharey=True, squeeze=False)
@@ -401,7 +416,7 @@ def exp4() -> str | None:
           "centre is nearly as similar to the query as the 10th answer already found (within a "
           "margin m). Bigger m = a second round more often. Margins were picked on 500 held-out "
           "queries (scripts/calibrate_adaptive.py), not on the test queries. 100K vectors, uniform "
-          "queries, median of 3 runs.", ""]
+          "queries. " + runs_note(s, read(f, "throughput.csv")), ""]
     plots = []
     for (d, j) in nets:
         part = g[(g.delay_ms == d) & (g.jitter_ms == j)]
@@ -607,9 +622,11 @@ def exp6() -> str | None:
                "automatically next time `scripts\\report_experiments.py` runs.", ""]
         return "\n".join(md)
     md += ["Each shard in its own Linux container pinned to one CPU core, PostgreSQL 18 + pgvector "
-           "0.8.7 in its own container, real container network between them. Compared with the "
-           "local no-delay runs of Experiment 2 (shards as Windows processes, PostgreSQL 16). "
-           "100K vectors, uniform queries, median of 3 runs.", ""]
+           "0.8.7 in its own container, a container network between them - all on the same laptop "
+           "(Docker inside WSL), so this is separate processes and network stacks, not separate "
+           "machines. Compared with the local no-delay runs of Experiment 2 (shards as Windows "
+           "processes, PostgreSQL 16). 100K vectors, uniform queries. "
+           + runs_note(read(f, "summary.csv"), read(f, "throughput.csv")), ""]
 
     def side_by_side(sd: pd.DataFrame, tpd: pd.DataFrame | None, ns: list[int]) -> pd.DataFrame:
         g = summarise(add_variant(sd)[lambda d: d.workload == "uniform"], ["N", "variant"])
@@ -673,8 +690,9 @@ def exp6() -> str | None:
             if ratios:
                 md += ["**Docker throughput as a share of local:** " +
                        "; ".join(f"{v} {r:.0%}" for v, r in ratios.items()) +
-                       ". The slowdown is similar for every strategy (hash, which waits on every shard, "
-                       "loses a little more), so the hash-vs-cluster comparison holds in containers.", ""]
+                       ". At 4 shards the slowdown is similar for every strategy (hash, which asks every "
+                       "shard, loses a little more), so the order of the strategies is the same in "
+                       "containers. This was checked at 4 shards only.", ""]
         spread = (add_variant(s2).groupby("variant").p99_ms
                   .agg(lambda x: f"{x.min():.1f}-{x.max():.1f}"))
         md += ["**p99 per repeat (min-max) in Docker:** " +
@@ -684,7 +702,8 @@ def exp6() -> str | None:
                "rather than single p99 values.", ""]
     md += ["What to read from it: the strategies keep the same order and the same recall in "
            "containers. Absolute times differ because the setups differ (Linux containers, one pinned "
-           "core per shard, PostgreSQL 18, a real container network, Docker running inside WSL).", ""]
+           "core per shard, PostgreSQL 18, a container network, Docker running inside WSL). The "
+           "containers share one laptop, so this does not show what separate machines would do.", ""]
     return "\n".join(md)
 
 

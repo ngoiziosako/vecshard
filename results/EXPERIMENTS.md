@@ -16,7 +16,7 @@ Earlier, skewed queries reached only 286 QPS at 16 clients versus 695 for unifor
 | uniform | 4 | 664 | 628 | 584-646 |
 | uniform | 16 | 695 | 676 | 633-694 |
 
-Skewed 679 vs uniform 676 QPS at 16 clients. **The low skewed number did not come back** - it was a one-off slowdown, so use the rerun value.
+Skewed 679 vs uniform 676 QPS at 16 clients. **The low skewed number was not reproduced in this rerun**, so use the rerun value. (One rerun cannot show what caused the earlier number.)
 
 Latency (median of 3 runs):
 
@@ -38,7 +38,7 @@ Tail latency (p99, ms) for each of the 3 repeats:
 
 # Experiment 2 - simulated network delay
 
-Every shard call waits before answering: *no delay*; *steady* (+2 ms every call); *busy* (+1 ms plus a random wait averaging 2 ms - most calls quick, a few slow). 100K MS MARCO vectors, FAISS search + PostgreSQL storage, uniform queries, median of 3 runs.
+Every shard call waits before answering: *no delay*; *steady* (+2 ms every call); *busy* (+1 ms plus a random wait averaging 2 ms - most calls quick, a few slow). 100K MS MARCO vectors, FAISS search + PostgreSQL storage, uniform queries. Latency and recall: median of 3 runs. Throughput: one measurement per setting.
 
 Latency in ms (p50 / p99), recall@10, and throughput at the highest client count:
 
@@ -56,7 +56,7 @@ Latency in ms (p50 / p99), recall@10, and throughput at the highest client count
 
 **On the busy network:** N=2: hash p99 14.7 ms vs cluster p=1 13.6 ms (1.1x); N=4: hash p99 18.6 ms vs cluster p=1 12.9 ms (1.4x); N=8: hash p99 22.6 ms vs cluster p=1 13.0 ms (1.7x).
 
-Expected from the 'slowest of N' rule: with a random wait averaging 2 ms per call, the slowest of N calls averages about 2 x (1 + 1/2 + ... + 1/N) ms extra - N=2: 3.0 ms, N=4: 4.2 ms, N=8: 5.4 ms. Hash always waits for the slowest of N; cluster p=1 waits for one call.
+For reference, the 'slowest of N' rule: with a random wait averaging 2 ms per call, the slowest of N calls averages about 2 x (1 + 1/2 + ... + 1/N) ms extra - N=2: 3.0 ms, N=4: 4.2 ms, N=8: 5.4 ms. Hash always waits for the slowest of N; cluster p=1 waits for one call. The check below shows this rule over-predicts what was measured.
 
 **Check against theory** (average latency added by the busy network). The wait for the slowest of k independent random delays, each averaging 2 ms, averages 2 x (1 + 1/2 + ... + 1/k) ms - the classic 'maximum of k claims' result. Predicted = fixed part + that:
 
@@ -74,7 +74,7 @@ Expected from the 'slowest of N' rule: with a random wait averaging 2 ms per cal
 | 8 | cluster p=3 | 3 | 4.22 | 4.67 |
 | 8 | hash (all N) | 8 | 3.46 | 6.44 |
 
-Where measured is below predicted for hash at large N, the laptop's CPU was already the bottleneck (8 shard processes on 4 CPU threads): part of the network wait overlaps with time hash was already losing to CPU sharing. On real separate machines the two costs would add up, so hash would do worse than measured here.
+**The formula over-predicts for hash**: measured extra latency is well below predicted at 4 and 8 shards. Without any delay, latency on this laptop already grows about linearly with the number of shards asked, which fits shards sharing 4 CPU threads (and a fixed cost per shard call) rather than waiting for one slow shard. So 'waiting for the slowest shard' is one possible mechanism here, not a confirmed explanation of why hash is slower; separating the two needs separate machines.
 
 ![](exp2_network_delay/plots/exp2_p50_vs_shards_by_network.png)
 ![](exp2_network_delay/plots/exp2_p99_vs_shards_by_network.png)
@@ -82,7 +82,7 @@ Where measured is below predicted for hash at large N, the laptop's CPU was alre
 
 # Experiment 3 - eight shards
 
-2, 4 and 8 shards on 100K MS MARCO vectors, FAISS search + PostgreSQL storage, median of 3 runs. The laptop has 4 CPU threads, so at N=8 two shards share each thread: treat the 8-shard latency as pessimistic.
+2, 4 and 8 shards on 100K MS MARCO vectors, FAISS search + PostgreSQL storage. Latency and recall: median of 3 runs. Throughput: one measurement per setting. The laptop has 4 CPU threads, so at N=8 two shards share each thread: treat the 8-shard latency as pessimistic.
 
 Uniform queries:
 
@@ -119,7 +119,7 @@ After 20K new-topic vectors arrive (cluster probes p=2):
 
 # Experiment 4 - adaptive probing
 
-Rule: ask the nearest shard first. Then also ask any other shard whose closest cluster centre is nearly as similar to the query as the 10th answer already found (within a margin m). Bigger m = a second round more often. Margins were picked on 500 held-out queries (scripts/calibrate_adaptive.py), not on the test queries. 100K vectors, uniform queries, median of 3 runs.
+Rule: ask the nearest shard first. Then also ask any other shard whose closest cluster centre is nearly as similar to the query as the 10th answer already found (within a margin m). Bigger m = a second round more often. Margins were picked on 500 held-out queries (scripts/calibrate_adaptive.py), not on the test queries. 100K vectors, uniform queries. Latency and recall: median of 3 runs. Throughput: one measurement per setting.
 
 ## Network: no delay
 
@@ -248,7 +248,7 @@ The price of the second round - queries that need it wait for two trips, so the 
 
 # Experiment 6 - shards in Docker containers
 
-Each shard in its own Linux container pinned to one CPU core, PostgreSQL 18 + pgvector 0.8.7 in its own container, real container network between them. Compared with the local no-delay runs of Experiment 2 (shards as Windows processes, PostgreSQL 16). 100K vectors, uniform queries, median of 3 runs.
+Each shard in its own Linux container pinned to one CPU core, PostgreSQL 18 + pgvector 0.8.7 in its own container, a container network between them - all on the same laptop (Docker inside WSL), so this is separate processes and network stacks, not separate machines. Compared with the local no-delay runs of Experiment 2 (shards as Windows processes, PostgreSQL 16). 100K vectors, uniform queries. Latency and recall: median of 3 runs. Throughput: one measurement per setting.
 
 ## First Docker run (2 and 4 shards)
 
@@ -275,12 +275,11 @@ In this run hash with 4 shards got slower with every repeat (p99 14 -> 29 -> 37 
 
 Throughput spread over the 3 measurements: cluster p=1 721-732; cluster p=2 385-428; cluster p=3 268-293; hash (all N) 181-197 QPS.
 
-**Docker throughput as a share of local:** cluster p=1 57%; cluster p=2 57%; cluster p=3 58%; hash (all N) 51%. The slowdown is similar for every strategy (hash, which waits on every shard, loses a little more), so the hash-vs-cluster comparison holds in containers.
+**Docker throughput as a share of local:** cluster p=1 57%; cluster p=2 57%; cluster p=3 58%; hash (all N) 51%. At 4 shards the slowdown is similar for every strategy (hash, which asks every shard, loses a little more), so the order of the strategies is the same in containers. This was checked at 4 shards only.
 
 **p99 per repeat (min-max) in Docker:** cluster p=1 12.9-19.8 ms; cluster p=2 6.9-10.2 ms; cluster p=3 11.0-21.9 ms; hash (all N) 12.5-40.3 ms. Tail latency in Docker on this laptop is noisy for every strategy (Docker runs inside WSL, sharing 4 cores with Windows), so compare medians (p50) and throughput rather than single p99 values.
 
-What to read from it: the strategies keep the same order and the same recall in containers. Absolute times differ because the setups differ (Linux containers, one pinned core per shard, PostgreSQL 18, a real container network, Docker running inside WSL).
-
+What to read from it: the strategies keep the same order and the same recall in containers. Absolute times differ because the setups differ (Linux containers, one pinned core per shard, PostgreSQL 18, a container network, Docker running inside WSL). The containers share one laptop, so this does not show what separate machines would do.
 
 
 # Experiment 8: fair comparison at equal recall
@@ -470,6 +469,37 @@ Hash has a single setting here (efSearch 64), so its row is one point, and its v
 - **8 shards, recall exactly 0.95:** hash at least 154 QPS (its cheapest setting is already above the target); cluster <= 1.19x hash (rounds: 0.94, 1.21, 1.22; geometric mean 1.12x; one-sided paired test, Holm-corrected p = 1.000) - not shown to differ (hash is only a lower bound, so only a hash win could be shown); cluster+rep20% <= 1.41x hash (rounds: 1.45, 1.36, 1.28; geometric mean 1.36x; one-sided paired test, uncorrected p = 0.993) - not shown to differ (hash is only a lower bound, so only a hash win could be shown).
 - **8 shards, recall exactly 0.97:** hash 150 QPS; cluster 1.05x hash (rounds: 0.87, 1.08, 1.18; geometric mean 1.04x; paired test, Holm-corrected p = 1.000) - **no clear difference**; cluster+rep20% 1.26x hash (rounds: 1.26, 1.13, 1.38; geometric mean 1.25x; paired test, uncorrected p = 0.063) - no clear difference.
 - **8 shards, p=1, rep20%:** recall 0.590 -> 0.641 (+0.051) for 1.20x storage; QPS 881 -> 801.
+
+## How sure is this? Intervals and sensitivity checks
+
+Each cell is the geometric mean over the rounds of (clustered speed / hash speed) at the same recall, with a 95% interval in brackets. **The interval is the result**: "no clear difference" above means the test found nothing, not that the two strategies are equal. An interval from 0.6 to 1.4 cannot tell a 40% loss from a 40% gain. "<=" / ">=" mark bounds (one side's cheapest setting is already above the target).
+
+- **as reported**: the comparison above (best curve through neighbouring settings).
+- **convex hull**: the same, but the best curve is the convex hull of time per query against recall. Mixing two settings is what interpolating time means, and then any two settings may be mixed, not only neighbours.
+- **cross-fitted latency**: the settings are chosen on one latency run and their cost is measured on the other, so picking the best of many noisy values cannot flatter a strategy (cluster has more settings to pick from than hash). Cost here is the mean time of a query sent on its own, not QPS at 16 clients, so it answers a slightly different question; the last column shows the recall the chosen settings actually reached.
+
+These are checks made after the results were seen; none of them is a pre-registered test. Where the three columns agree, the conclusion does not depend on the analysis. Where they disagree, it does, and should be reported as such.
+
+| N | target | family | as reported | convex hull | cross-fitted latency | recall reached (hash / family) |
+|---|---|---|---|---|---|---|
+| 2 | 0.90 | cluster | <= 1.02x [0.67, 1.55] | <= 1.05x [0.73, 1.52] | <= 0.94x [0.62, 1.41] | 0.937 / 0.900 |
+| 2 | 0.90 | cluster+rep20% | <= 1.02x [0.63, 1.66] | <= 1.06x [0.64, 1.76] | <= 0.79x [0.68, 0.92] | 0.937 / 0.899 |
+| 2 | 0.95 | cluster | 0.91x [0.61, 1.36] | 0.93x [0.64, 1.35] | 0.84x [0.57, 1.24] | 0.950 / 0.950 |
+| 2 | 0.95 | cluster+rep20% | 0.83x [0.48, 1.44] | 0.86x [0.48, 1.54] | 0.77x [0.56, 1.04] | 0.950 / 0.949 |
+| 2 | 0.97 | cluster | 0.88x [0.59, 1.31] | 0.89x [0.60, 1.32] | 0.80x [0.50, 1.29] | 0.970 / 0.970 |
+| 2 | 0.97 | cluster+rep20% | 0.77x [0.39, 1.53] | 0.78x [0.38, 1.58] | 0.76x [0.50, 1.17] | 0.970 / 0.969 |
+| 4 | 0.90 | cluster | <= 1.20x [1.07, 1.34] | <= 1.20x [1.08, 1.34] | <= 1.29x [1.07, 1.54] | 0.947 / 0.900 |
+| 4 | 0.90 | cluster+rep20% | <= 1.44x [1.38, 1.51] | <= 1.47x [1.36, 1.59] | <= 1.45x [1.23, 1.71] | 0.947 / 0.900 |
+| 4 | 0.95 | cluster | 0.98x [0.87, 1.10] | 1.01x [0.96, 1.06] | <= 1.07x [0.86, 1.32] | 0.950 / 0.950 |
+| 4 | 0.95 | cluster+rep20% | 1.14x [1.10, 1.19] | 1.16x [1.09, 1.23] | <= 1.20x [1.01, 1.43] | 0.950 / 0.950 |
+| 4 | 0.97 | cluster | 0.96x [0.88, 1.06] | 0.98x [0.89, 1.08] | 0.95x [0.81, 1.11] | 0.970 / 0.970 |
+| 4 | 0.97 | cluster+rep20% | 1.06x [0.96, 1.17] | 1.06x [0.96, 1.17] | 0.96x [0.54, 1.70] | 0.970 / 0.970 |
+| 8 | 0.90 | cluster | <= 1.50x [1.13, 1.98] | <= 1.65x [1.43, 1.90] | <= 1.60x [1.08, 2.37] | 0.963 / 0.899 |
+| 8 | 0.90 | cluster+rep20% | <= 1.78x [1.72, 1.84] | <= 1.84x [1.64, 2.07] | <= 1.77x [1.19, 2.64] | 0.963 / 0.900 |
+| 8 | 0.95 | cluster | <= 1.12x [0.78, 1.60] | <= 1.22x [1.20, 1.25] | <= 1.23x [0.87, 1.75] | 0.963 / 0.950 |
+| 8 | 0.95 | cluster+rep20% | <= 1.36x [1.16, 1.60] | <= 1.41x [1.27, 1.57] | <= 1.41x [0.95, 2.07] | 0.963 / 0.950 |
+| 8 | 0.97 | cluster | 1.04x [0.70, 1.53] | 1.08x [0.90, 1.30] | 1.09x [0.82, 1.45] | 0.970 / 0.970 |
+| 8 | 0.97 | cluster+rep20% | 1.25x [0.97, 1.61] | 1.25x [0.98, 1.59] | 1.27x [0.92, 1.77] | 0.970 / 0.970 |
 
 ## Throughput at exactly the target recall
 

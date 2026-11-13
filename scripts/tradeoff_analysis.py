@@ -2,6 +2,7 @@
 
     python scripts/tradeoff_analysis.py exp8_fair_comparison      # one results folder
     python scripts/tradeoff_analysis.py exp9_fair_rerun --round-size 2
+    python scripts/tradeoff_analysis.py exp10_fair_rerun --round-size 2 --primary hull
     (also called by scripts/report_experiments.py)
 
 Why: "cluster p=1 is 3x faster than hash" compares a strategy finding 67% of the
@@ -39,6 +40,11 @@ Method (version 3, 22 Oct 2026; PROJECT_LOG section 17 lists what changed and wh
        "clearly" different; the rest is exploratory (uncorrected p-values).
        "Clearly faster" = corrected p < 0.05 AND every round agrees.
   4. A completeness check lists configurations that miss a round.
+  5. Sensitivity checks (added 13 Nov 2026 after the review of 23 Oct; they do not
+     change steps 1-4 or any reported number). With rounds, sensitivity() repeats the
+     round-by-round comparison (a) as reported, (b) on the convex hull of time per
+     query against recall, (c) with the settings chosen on one latency run and
+     measured on the other, and gives each a 95% interval of the geometric mean.
 
 Version history: v1 pooled every query of every repeat (intervals ~2x too narrow) and
 called a winner when 95% intervals did not overlap; v2 fixed the pooling and used
@@ -431,17 +437,47 @@ def frontier(points: pd.DataFrame, col: str | None = None) -> pd.DataFrame:
     return pts.loc[keep].sort_values("recall")
 
 
-def qps_at_recall(points: pd.DataFrame, target: float, col: str | None = None) -> tuple[float, str]:
+def lower_hull(points: pd.DataFrame, col: str | None = None) -> pd.DataFrame:
+    """The frontier settings that lie on the lower convex hull of time per query
+    (1/QPS) against recall, sorted by recall.
+
+    Interpolating time between two settings means "run a share of the queries at one
+    and the rest at the other". If that is allowed between neighbours it is allowed
+    between ANY two settings, so the consistent best curve is the convex hull: a
+    frontier setting that lies above the straight line joining two others is beaten
+    by mixing those two, and is dropped here."""
+    col = col or ("qps_m" if "qps_m" in points else "qps")
+    fr = frontier(points, col)
+    x, y = fr.recall.to_numpy(float), 1.0 / fr[col].to_numpy(float)
+    keep: list[int] = []
+    for i in range(len(fr)):
+        if keep and np.isclose(x[i], x[keep[-1]]):       # same recall: keep the faster one
+            if y[i] < y[keep[-1]]:
+                keep[-1] = i
+            continue
+        while len(keep) >= 2:
+            a, b = keep[-2], keep[-1]
+            if (x[b] - x[a]) * (y[i] - y[a]) - (y[b] - y[a]) * (x[i] - x[a]) <= 1e-18:
+                keep.pop()                               # b lies on or above the line a -> i
+            else:
+                break
+        keep.append(i)
+    return fr.iloc[keep]
+
+
+def qps_at_recall(points: pd.DataFrame, target: float, col: str | None = None,
+                  hull: bool = False) -> tuple[float, str]:
     """Throughput this family would have at EXACTLY `target` recall.
 
     Interpolates the time per query (1/QPS) linearly between the two frontier
-    settings either side of the target. Returns (qps, kind): "interp" (exact or
+    settings either side of the target (with hull=True: between the two settings on
+    the convex hull, see lower_hull). Returns (qps, kind): "interp" (exact or
     interpolated), "at least" (even the cheapest tested setting is above the target,
     so its QPS is a lower bound), "not reached", or "no data" (no QPS measured)."""
     col = col or ("qps_m" if "qps_m" in points else "qps")
     if points.empty or points[col].notna().sum() == 0:
         return np.nan, "no data"
-    fr = frontier(points, col)
+    fr = lower_hull(points, col) if hull else frontier(points, col)
     if fr.recall.max() < target:
         return np.nan, "not reached"
     exact = fr[np.isclose(fr.recall, target)]
@@ -491,17 +527,18 @@ def equal_recall(df: pd.DataFrame, targets=TARGETS) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def exact_recall_table(df: pd.DataFrame, targets=TARGETS) -> pd.DataFrame:
+def exact_recall_table(df: pd.DataFrame, targets=TARGETS, hull: bool = False) -> pd.DataFrame:
     """For each N and target: each family's QPS at exactly the target (smoothed curve,
-    1/QPS interpolation) and the ratio to hash, with bound markers."""
+    1/QPS interpolation; on the convex hull with hull=True) and the ratio to hash,
+    with bound markers."""
     rows = []
     for (n, size), g in df.groupby(["N", "size"]):
         for tgt in targets:
             row = {"N": int(n), "target": f"{tgt:.2f}"}
-            hq, hk = qps_at_recall(g[g.family == "hash"], tgt) if (g.family == "hash").any() \
+            hq, hk = qps_at_recall(g[g.family == "hash"], tgt, hull=hull) if (g.family == "hash").any() \
                 else (np.nan, "no data")
             for fam in family_order(g.family):
-                q, k = qps_at_recall(g[g.family == fam], tgt)
+                q, k = qps_at_recall(g[g.family == fam], tgt, hull=hull)
                 if k in ("not reached", "no data"):
                     row[fam] = k
                     continue
@@ -573,8 +610,12 @@ def round_points(df: pd.DataFrame) -> pd.DataFrame:
     return long
 
 
-def paired_tests(df: pd.DataFrame, targets=TEST_TARGETS) -> pd.DataFrame:
+def paired_tests(df: pd.DataFrame, targets=TEST_TARGETS, hull: bool = False) -> pd.DataFrame:
     """Round-by-round comparison of every clustered family with hash at each target.
+
+    hull=False reads each curve between neighbouring frontier settings (Experiments 8
+    and 9, as reported); hull=True reads it off the convex hull (the primary analysis
+    fixed for Experiment 10, see docs/EXP10_ANALYSIS_PLAN.md).
 
     Each round gives one exact-target ratio (family QPS / hash QPS). Rounds where a
     side only has a lower bound or does not reach the target make the ratio a bound,
@@ -589,8 +630,8 @@ def paired_tests(df: pd.DataFrame, targets=TEST_TARGETS) -> pd.DataFrame:
             for fam in [f for f in family_order(g.family) if f.startswith("cluster")]:
                 ratios, notes, hb, fb = [], [], False, False
                 for rid, gr in g.groupby("round"):
-                    hq, hk = qps_at_recall(gr[gr.family == "hash"], tgt)
-                    fq, fk = qps_at_recall(gr[gr.family == fam], tgt)
+                    hq, hk = qps_at_recall(gr[gr.family == "hash"], tgt, hull=hull)
+                    fq, fk = qps_at_recall(gr[gr.family == fam], tgt, hull=hull)
                     if hk in ("not reached", "no data"):
                         notes.append(f"round {rid}: hash {hk}")
                         continue
@@ -626,7 +667,7 @@ def _fmt_p(p) -> str:
 
 
 def findings(df: pd.DataFrame, tests: pd.DataFrame | None = None,
-             no_test_reason: str | None = None) -> list[str]:
+             no_test_reason: str | None = None, hull: bool = False) -> list[str]:
     """Plain-language observations computed from the numbers (no hand-typed values).
 
     With round-by-round tests (`tests` from paired_tests) each line gives the
@@ -639,12 +680,12 @@ def findings(df: pd.DataFrame, tests: pd.DataFrame | None = None,
         n = int(n)
         clustered = [f for f in family_order(g.family) if f.startswith("cluster")]
         for tgt in TEST_TARGETS:
-            hq, hk = qps_at_recall(g[g.family == "hash"], tgt)
+            hq, hk = qps_at_recall(g[g.family == "hash"], tgt, hull=hull)
             if hk in ("no data",):
                 continue
             parts = []
             for fam in clustered:
-                fq, fk = qps_at_recall(g[g.family == fam], tgt)
+                fq, fk = qps_at_recall(g[g.family == fam], tgt, hull=hull)
                 if fk == "not reached":
                     top = int(g[g.family == fam].p.max())
                     parts.append(f"{fam} does not reach it (p up to {top})")
@@ -723,6 +764,254 @@ def completeness(df: pd.DataFrame) -> list[str]:
             for r in miss.itertuples()]
 
 
+# ------------------------------------------------------------------ sensitivity checks
+# Added after the 23 Oct 2026 review (docs/REVIEW_2026-10-23.md, sections 1D and 3). They do
+# not replace the reported comparison (paired_tests, fixed before the results were seen);
+# they show how much its answer depends on choices the review questioned.
+SENS_METHODS = ("reported", "hull", "crossfit")
+
+
+def log_ratio_ci(ratios) -> tuple[float, float, float]:
+    """(geometric mean, lower, upper) of a 95% t-interval for the mean log ratio.
+
+    This is what the rounds can and cannot rule out: an interval from 0.6 to 1.4
+    means anything between "40% slower" and "40% faster" is compatible with the data.
+    Bounds are NaN with fewer than 2 ratios."""
+    r = np.asarray(ratios, dtype=float)
+    r = r[~np.isnan(r)]
+    if len(r) == 0:
+        return np.nan, np.nan, np.nan
+    lr = np.log(r)
+    gm = float(np.exp(lr.mean()))
+    if len(r) < 2:
+        return gm, np.nan, np.nan
+    h = t_value(len(r)) * float(lr.std(ddof=1)) / np.sqrt(len(r))
+    return gm, float(np.exp(lr.mean() - h)), float(np.exp(lr.mean() + h))
+
+
+def _round_ratios(g: pd.DataFrame, fam: str, tgt: float, hull: bool):
+    """Per-round ratio family/hash at the target, as in paired_tests: (ratios, kind, notes)."""
+    ratios, notes, hb, fb = [], [], False, False
+    for rid, gr in g.groupby("round"):
+        hq, hk = qps_at_recall(gr[gr.family == "hash"], tgt, hull=hull)
+        fq, fk = qps_at_recall(gr[gr.family == fam], tgt, hull=hull)
+        if hk in ("not reached", "no data"):
+            notes.append(f"round {rid}: hash {hk}")
+        elif fk in ("not reached", "no data"):
+            notes.append(f"round {rid}: {fam} {fk}")
+        else:
+            ratios.append(fq / hq)
+            hb, fb = hb or hk == "at least", fb or fk == "at least"
+    kind = "none" if hb and fb else "upper" if hb else "lower" if fb else "exact"
+    return ratios, kind, notes
+
+
+def _pick(points: pd.DataFrame, tgt: float, col: str = "qps"):
+    """Which setting(s) a family would run to hit `tgt`, chosen on `points` (columns
+    recall and `col`; index = setting key): (kind, low setting, high setting, weight of high)."""
+    if points.empty:
+        return "no data", None, None, 0.0
+    fr = lower_hull(points, col)
+    if fr.recall.max() < tgt:
+        return "not reached", None, None, 0.0
+    if fr.recall.min() > tgt:
+        i = fr[col].idxmax()
+        return "at least", i, i, 0.0
+    hi = fr[fr.recall >= tgt].iloc[0]
+    below = fr[fr.recall < tgt]
+    if np.isclose(hi.recall, tgt) or below.empty:
+        return "interp", hi.name, hi.name, 0.0
+    lo = below.iloc[-1]
+    return "interp", lo.name, hi.name, float((tgt - lo.recall) / (hi.recall - lo.recall))
+
+
+def crossfit_latency(folder: Path, round_size: int, targets=TEST_TARGETS,
+                     workload: str = "uniform") -> pd.DataFrame:
+    """Round-by-round ratios where the settings are CHOSEN on one latency run and
+    their cost is MEASURED on the other (then the two runs swap roles).
+
+    The reported comparison picks each strategy's best curve from the same noisy
+    numbers it then reads the speed from. Picking the best of many noisy values is
+    optimistic, and more so for the strategy with more settings to pick from
+    (cluster). Here the pick and the measurement use different runs, so that
+    optimism cannot enter. The cost is the mean time of a query sent on its own
+    (sequential latency), not QPS at 16 clients - throughput was measured only once
+    per round, so it cannot be split. ratio = hash time / family time, so above 1
+    still means the clustered family is faster.
+
+    One row per (N, target, family) with the per-round ratios (geometric mean of the
+    two directions) and the recall the chosen settings actually reached on the
+    measuring run. Empty if round_size < 2 or mean_ms is missing."""
+    sp = folder / "summary.csv"
+    if round_size is None or round_size < 2 or not sp.exists():
+        return pd.DataFrame()
+    s = pd.read_csv(sp)
+    if "mean_ms" not in s:
+        return pd.DataFrame()
+    for c, v in (("ef_search", 64), ("replicate", 0.0), ("delay_ms", 0.0), ("jitter_ms", 0.0),
+                 ("margin", np.nan), ("workload", "uniform")):
+        if c not in s:
+            s[c] = v
+    s["replicate"] = s["replicate"].fillna(0.0)
+    s = s[(s.workload == workload) & (s.delay_ms == 0) & (s.jitter_ms == 0)].copy()
+    if s.empty:
+        return pd.DataFrame()
+    s["round"] = s.rep // round_size
+    s["half"] = ((s.rep % round_size) >= round_size / 2).astype(int)   # first / second half of a round
+    s["family"] = s.apply(family, axis=1)
+    key = ["p", "ef_search"]
+    pts = (s.groupby(["N", "size", "family", "round", "half"] + key, dropna=False)
+            .agg(recall=("recall_at_k", "mean"), ms=("mean_ms", "mean")).reset_index())
+    pts["qps"] = 1000.0 / pts.ms
+    # As in the reported analysis, the choosing run is first smoothed so that more work
+    # (higher efSearch, more shards) is never faster. The measuring run is used raw.
+    pts["qps_m"] = np.nan
+    for _, gh in pts.groupby(["round", "half"]):
+        pts.loc[gh.index, "qps_m"] = monotone_qps(gh.reset_index(drop=True)).to_numpy()
+    rows = []
+    for (n, size), g in pts.groupby(["N", "size"]):
+        fams = [f for f in family_order(g.family) if f.startswith("cluster")]
+        for tgt in targets:
+            for fam in fams:
+                ratios, rec_h, rec_f, notes, hb, fb = [], [], [], [], False, False
+                for rid, gr in g.groupby("round"):
+                    logs, ok = [], True
+                    for sel in (0, 1):
+                        est, cost, reached = 1 - sel, {}, {}
+                        for name in ("hash", fam):
+                            a = gr[(gr.family == name) & (gr.half == sel)].set_index(key)
+                            b = gr[(gr.family == name) & (gr.half == est)].set_index(key)
+                            a = a[a.index.isin(b.index)]
+                            kind, lo, hi, w = _pick(a, tgt, "qps_m")
+                            if kind in ("not reached", "no data"):
+                                notes.append(f"round {rid}: {name} {kind}")
+                                ok = False
+                                break
+                            cost[name] = (1 - w) * b.loc[lo, "ms"] + w * b.loc[hi, "ms"]
+                            reached[name] = (1 - w) * b.loc[lo, "recall"] + w * b.loc[hi, "recall"]
+                            if kind == "at least":
+                                hb, fb = hb or name == "hash", fb or name == fam
+                        if not ok:
+                            break
+                        logs.append(np.log(cost["hash"] / cost[fam]))
+                        rec_h.append(reached["hash"])
+                        rec_f.append(reached[fam])
+                    if ok:
+                        ratios.append(float(np.exp(np.mean(logs))))
+                kind = "none" if hb and fb else "upper" if hb else "lower" if fb else "exact"
+                rows.append({"N": int(n), "target": tgt, "family": fam, "ratios": ratios, "kind": kind,
+                             "hash_recall": float(np.mean(rec_h)) if rec_h else np.nan,
+                             "family_recall": float(np.mean(rec_f)) if rec_f else np.nan,
+                             "notes": "; ".join(dict.fromkeys(notes))})
+    return pd.DataFrame(rows)
+
+
+def sensitivity(df: pd.DataFrame, folder: Path | None = None, round_size: int | None = None,
+                targets=TEST_TARGETS) -> pd.DataFrame:
+    """The round-by-round comparison under three analyses, each with a 95% interval.
+
+      reported  the comparison as reported (Pareto frontier, neighbouring settings)
+      hull      the same, read off the convex hull of time per query against recall
+      crossfit  settings chosen on one latency run, cost measured on the other
+                (sequential latency instead of 16-client QPS; needs `folder`)
+
+    Long table: N, target, family, method, ratios, geomean, lo, hi, kind, p, n, notes
+    (+ hash_recall / family_recall for crossfit). p is an uncorrected paired t-test on
+    the log ratios (one-sided when a side is only a bound), given for comparison only:
+    none of these rows is a pre-registered test. Empty without rounds."""
+    long = round_points(df)
+    if long.empty:
+        return pd.DataFrame()
+    n_rounds = {k: g["round"].nunique() for k, g in long.groupby(["N", "size"])}
+    rows = []
+    for (n, size), g in long.groupby(["N", "size"]):
+        for tgt in targets:
+            for fam in [f for f in family_order(g.family) if f.startswith("cluster")]:
+                for method, hull in (("reported", False), ("hull", True)):
+                    ratios, kind, notes = _round_ratios(g, fam, tgt, hull)
+                    rows.append({"N": int(n), "target": tgt, "family": fam, "method": method,
+                                 "ratios": ratios, "kind": kind, "notes": "; ".join(notes),
+                                 "rounds_total": n_rounds[(n, size)]})
+    if folder is not None:
+        cf = crossfit_latency(folder, round_size, targets)
+        for r in cf.to_dict("records"):
+            want = [v for (n, _), v in n_rounds.items() if n == r["N"]]
+            rows.append({**r, "method": "crossfit", "rounds_total": want[0] if want else 0})
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    ci = [log_ratio_ci(r) for r in out.ratios]
+    out["geomean"], out["lo"], out["hi"] = [c[0] for c in ci], [c[1] for c in ci], [c[2] for c in ci]
+    out["n"] = out.ratios.map(len)
+    alt = {"exact": "two-sided", "upper": "less", "lower": "greater"}
+    out["p"] = [paired_log_p(r.ratios, alt[r.kind])
+                if r.kind in alt and r.n == r.rounds_total and not r.notes else np.nan
+                for r in out.itertuples()]
+    order = {m: i for i, m in enumerate(SENS_METHODS)}
+    out = (out.assign(_m=out.method.map(order)).sort_values(["N", "target", "family", "_m"])
+              .drop(columns=["_m", "rounds_total"]).reset_index(drop=True))
+    cols = ["N", "target", "family", "method", "ratios", "geomean", "lo", "hi", "kind", "p", "n", "notes"]
+    return out[cols + [c for c in ("hash_recall", "family_recall") if c in out]]
+
+
+def _sens_cell(r) -> str:
+    """One method's result as text: "0.91x [0.61, 1.36]" with a bound marker."""
+    if r is None or r.n == 0:
+        return "no ratio"
+    sign = {"upper": "<= ", "lower": ">= ", "none": "? "}.get(r.kind, "")
+    txt = f"{sign}{r.geomean:.2f}x"
+    if not np.isnan(r.lo):
+        txt += f" [{r.lo:.2f}, {r.hi:.2f}]"
+    if r.notes:
+        txt += f" ({r.n} rounds)"
+    return txt
+
+
+def sensitivity_table(sens: pd.DataFrame, hull: bool = False) -> pd.DataFrame:
+    """Display table: one row per (N, target, family), one column per analysis.
+    `hull` says which analysis is the primary one of this report (column headings)."""
+    names = ({"reported": "neighbouring settings", "hull": "convex hull (primary)",
+              "crossfit": "cross-fitted latency"} if hull else
+             {"reported": "as reported", "hull": "convex hull", "crossfit": "cross-fitted latency"})
+    rows = []
+    for (n, tgt, fam), g in sens.groupby(["N", "target", "family"], sort=False):
+        row = {"N": n, "target": f"{tgt:.2f}", "family": fam}
+        for m in SENS_METHODS:
+            r = g[g.method == m]
+            if m == "crossfit" and r.empty:
+                continue
+            row[names[m]] = _sens_cell(r.iloc[0] if len(r) else None)
+        cf = g[g.method == "crossfit"]
+        if len(cf) and cf.iloc[0].n:
+            row["recall reached (hash / family)"] = (f"{cf.iloc[0].hash_recall:.3f} / "
+                                                     f"{cf.iloc[0].family_recall:.3f}")
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+SENSITIVITY_NOTE = [
+    "Each cell is the geometric mean over the rounds of (clustered speed / hash speed) at the "
+    "same recall, with a 95% interval in brackets. **The interval is the result**: \"no clear "
+    "difference\" above means the test found nothing, not that the two strategies are equal. An "
+    "interval from 0.6 to 1.4 cannot tell a 40% loss from a 40% gain. \"<=\" / \">=\" mark bounds "
+    "(one side's cheapest setting is already above the target).",
+    "",
+    "- **as reported**: the comparison above (best curve through neighbouring settings).",
+    "- **convex hull**: the same, but the best curve is the convex hull of time per query against "
+    "recall. Mixing two settings is what interpolating time means, and then any two settings "
+    "may be mixed, not only neighbours.",
+    "- **cross-fitted latency**: the settings are chosen on one latency run and their cost is "
+    "measured on the other, so picking the best of many noisy values cannot flatter a strategy "
+    "(cluster has more settings to pick from than hash). Cost here is the mean time of a query "
+    "sent on its own, not QPS at 16 clients, so it answers a slightly different question; the "
+    "last column shows the recall the chosen settings actually reached.",
+    "",
+    "These are checks made after the results were seen; none of them is a pre-registered test. "
+    "Where the three columns agree, the conclusion does not depend on the analysis. Where they "
+    "disagree, it does, and should be reported as such.",
+]
+
+
 # ------------------------------------------------------------------ chart
 def plot(df: pd.DataFrame, folder: Path, name: str, title: str) -> str:
     """Recall-vs-throughput chart, one panel per number of shards.
@@ -798,26 +1087,47 @@ ROUND_NOTE = [
 ]
 
 
+HULL_NOTE = [
+    "**Primary analysis: convex hull.** For this experiment the best curve of each strategy is the "
+    "convex hull of time per query against recall, not the line through neighbouring settings "
+    "(this was fixed before the experiment ran: docs/EXP10_ANALYSIS_PLAN.md). Interpolating time "
+    "means running a share of the queries at one setting and the rest at another, and any two "
+    "settings may be mixed that way. The comparison table, the round-by-round ratios and the tests "
+    "below all use it.",
+]
+
+
 def report(folder: Path, title: str, intro: list[str], plot_name: str,
-           round_size: int | None = None, no_test_reason: str | None = None) -> str | None:
+           round_size: int | None = None, no_test_reason: str | None = None,
+           hull: bool = False) -> str | None:
     """Full equal-recall report for one results folder, as markdown text.
 
     Also writes folder/fair_comparison.csv (the load() table) and the plot; in round
-    mode also folder/paired_tests.csv. Returns None when there is no usable data."""
+    mode also folder/paired_tests.csv and folder/sensitivity.csv. Returns None when
+    there is no usable data."""
     df = load(folder, round_size=round_size)
     if df is None or "qps" not in df:
         return None
     df.to_csv(folder / "fair_comparison.csv", index=False)
-    tests = paired_tests(df) if round_size else None
+    tests = paired_tests(df, hull=hull) if round_size else None
     if tests is not None and len(tests):
         tests.assign(ratios=tests.ratios.map(lambda r: ";".join(f"{x:.4f}" for x in r))) \
             .to_csv(folder / "paired_tests.csv", index=False)
     md = [f"# {title}", ""] + intro + [""] + METHOD_NOTE + [""]
+    if hull:
+        md += HULL_NOTE + [""]
     if round_size:
         md += ROUND_NOTE + [""]
-    f = findings(df, tests, no_test_reason)
+    f = findings(df, tests, no_test_reason, hull=hull)
     if f:
         md += ["## What the numbers say", ""] + f + [""]
+    if round_size:
+        sens = sensitivity(df, folder, round_size)
+        if len(sens):
+            sens.assign(ratios=sens.ratios.map(lambda r: ";".join(f"{x:.4f}" for x in r))) \
+                .to_csv(folder / "sensitivity.csv", index=False)
+            md += ["## How sure is this? Intervals and sensitivity checks", ""] + SENSITIVITY_NOTE + \
+                  ["", md_table(sensitivity_table(sens, hull)), ""]
     miss = completeness(df)
     if miss:
         md += ["## Warning: incomplete configurations", "",
@@ -825,7 +1135,7 @@ def report(folder: Path, title: str, intro: list[str], plot_name: str,
     md += ["## Throughput at exactly the target recall", "",
            "Each cell: queries per second on that strategy's best recall-vs-speed curve at exactly the "
            "target, and the ratio to hash at the same recall.", "",
-           md_table(exact_recall_table(df)), "",
+           md_table(exact_recall_table(df, hull=hull)), "",
            f"![Recall vs throughput]({plot(df, folder, plot_name, title)})", "",
            "Points further right find more true neighbours; points higher serve more queries per second. "
            "Each line is a strategy's best curve; points are measured settings with 95% error bars (faint "
@@ -845,10 +1155,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("folder", nargs="?", default="exp8_fair_comparison", help="folder under results/")
     ap.add_argument("--round-size", type=int, help="latency repeats per round (Exp 9: 2)")
+    ap.add_argument("--primary", choices=["neighbours", "hull"], default="neighbours",
+                    help="how each strategy's best curve is read for the comparison and its tests: "
+                         "between neighbouring settings (Experiments 8 and 9) or on the convex hull "
+                         "(fixed in advance for Experiment 10)")
     a = ap.parse_args()
     fold = ROOT / "results" / a.folder
     text = report(fold, f"Fair comparison: {a.folder}", [], f"{a.folder[:5]}_recall_vs_qps.png",
-                  round_size=a.round_size)
+                  round_size=a.round_size, hull=a.primary == "hull")
     if text:
         (fold / "FAIR_COMPARISON.md").write_text(text, encoding="utf-8")
         print("wrote", fold / "FAIR_COMPARISON.md")

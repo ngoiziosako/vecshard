@@ -578,3 +578,197 @@ Errors during the Experiment 9 run:
     Round 0 was complete and kept; partial round 1 moved to
     _set_aside_round1_partial; rounds 1-2 rerun whole with -Keep.
   No rows from any stopped attempt are in the reported results.
+
+======================================================================
+18. REVIEW FIXES: CODE (13 Nov)
+======================================================================
+Why: docs\REVIEW_2026-10-23.md listed code problems that had to be fixed
+before any new measurement. No experiment was rerun; no old result changed.
+
+A. System (vecshard\)
+  1. index.py RWLock: a waiting insert now holds back new searches
+     (before: steady overlapping searches could lock inserts out for ever).
+  2. index.py: FAISS efSearch is passed with each search call
+     (SearchParametersHNSW), not stored on the shared index. hnswlib has no
+     per-call option, so it changes ef and searches under a small lock.
+  3. clients.py: a shard's rpc_ms is stamped when ITS reply arrives
+     (done-callback), not when the coordinator collects it. slowest_shard_ms
+     is now the real slowest shard. Old CSVs keep the old meaning.
+  4. clients.py: in-process shards are asked in parallel (thread pool).
+  5. cluster.py / shard.py / shard.proto: every shard started by
+     LocalCluster carries a random token (--instance) and reports it in
+     Stats. If the port is answered by a shard without that token (left
+     over from a crashed run), start() stops with a clear error. A shard
+     that cannot bind its port now exits.
+  6. routers.py _pack: empty k-means clusters go to the shard with the
+     fewest clusters, so no shard is left with none. Non-empty clusters are
+     packed exactly as before (checked on random sizes): layouts unchanged.
+  7. routers.py / run_benchmark.py: cluster_router.train_sample from
+     config.yaml is now used (before: 100,000 hard-coded; same value).
+  8. coordinator.py: QueryStats.sum_index_ms = index time added over every
+     shard asked (the search work of a query, apart from call overhead).
+
+B. Benchmark (scripts\run_benchmark.py)
+  - runs\*.csv has one new LAST column, sum_index_ms. summary.csv and the
+    other appended CSVs are unchanged.
+  - Warm-up before a latency run: 50 different queries (before: one query
+    20 times).
+  - --settle-s S: after a load, wait S seconds and send unrecorded queries
+    to every shard before the first measurement.
+  - --shuffle-settings: settings of a layout in a seeded random order.
+
+C. New scripts
+  - scripts\exp10_fair_rerun.ps1: Experiment 9 with the review's fixes
+    (see its header). Block order from numpy, saved to block_order.csv;
+    10 rounds; hash efSearch 10 12 16 32 64 128, cluster 16 32 64 128;
+    --no-pg; refuses to run on battery. NOT RUN YET.
+  - scripts\fanout_microbench.py: Search calls to EMPTY shards at fan-out
+    1..N, to measure the fixed cost of a shard call. Only a 300-query trial
+    was run to check it works (not a result).
+
+D. Other: setup.ps1 stops when pip or the tests fail; quick-start commands
+  use --out quick_check; test clusters write shard logs to the temp folder.
+
+E. Tests: 194 -> 213 (tests\test_review_fixes.py new, 19 tests). All 213
+  pass on the laptop with PostgreSQL running (13 Nov, 172 s, 0 skipped).
+
+Still open from the review: analysis changes (convex hull, cross-fitting),
+the two stale summary files, wording in the generated reports, pinned
+package versions, tests for drift / re-clustering / report_experiments.py,
+an Exp 9 golden file, and the new runs themselves.
+
+======================================================================
+19. REVIEW FIXES: TESTS AND VERSIONS (13 Nov)
+======================================================================
+Why: section 5 of docs\REVIEW_2026-10-23.md (untested parts of the
+harness, unpinned versions). No system code changed; no experiment rerun.
+
+A. New tests: tests\test_harness.py (24 tests)
+  - throughput_run: every query is sent, from several client threads.
+  - drift_run / recluster_run (through measure_drift, 6,000 synthetic
+    vectors + 1,200 new-topic vectors, exact index, 4 shards): CSV columns,
+    insert counts, hash stays balanced and exact, new topics unbalance
+    clusters, re-clustering moves vectors (full more than incremental) and
+    full re-clustering restores balance. Files go to a temp folder.
+  - report_experiments.py: helpers (summarise, qps_at, add_variant,
+    net_name, read); main() on an empty folder; one failing experiment
+    does not stop the others; the builders for Experiments 1-6 run on the
+    real results with saving switched off (results\ is not touched).
+  - Experiment 9 golden: load() and paired_tests() on the real folder
+    reproduce tests\golden\exp9_fair_comparison.csv and
+    exp9_paired_tests.csv (copies of the files reported on 23 Oct), and the
+    six primary comparisons are pinned. Skipped when the results are absent.
+  Already added in section 18: FAISS efSearch (in-process and gRPC, also
+  with 8 client threads at once), test shard logs in the temp folder.
+
+B. Versions
+  - requirements.lock.txt: exact versions of the .venv (pip freeze),
+    without the packages used only to build documents.
+  - requirements.txt and README state Python 3.14 and point to the lock.
+
+C. Tests: 213 -> 237. All pass on the laptop with PostgreSQL running
+  (13 Nov, 165 s, 0 skipped).
+
+Noticed, not changed: on an empty results folder report_experiments.py
+still writes exp6_docker\RESULTS.md ("Not run yet") and creates an empty
+exp8_fair_comparison folder.
+
+Still open from the review: analysis changes (convex hull,
+cross-fitting), the two stale summary files, wording in the generated
+reports, and the new runs (microbenchmark, Experiment 10, multi-machine).
+
+======================================================================
+20. REVIEW FIXES: ANALYSIS, SUMMARIES, WORDING (13 Nov)
+======================================================================
+Why: sections 1C, 1D, 2 and 3 of docs\REVIEW_2026-10-23.md. No experiment
+was rerun and NO REPORTED NUMBER CHANGED: the comparison fixed before
+Experiment 9 (analysis version 3) is untouched; the new checks are added
+next to it. Both golden tests (Exp 8 and Exp 9) still pass.
+
+A. Sensitivity checks (scripts\tradeoff_analysis.py)
+  - lower_hull() and qps_at_recall(..., hull=True): the best curve as the
+    convex hull of time per query against recall.
+  - log_ratio_ci(): geometric mean of the per-round ratios with a 95%
+    t-interval.
+  - crossfit_latency(): settings chosen on one latency run of a round
+    (smoothed, hull), cost measured on the other run, both directions.
+    Cost is sequential mean latency, because throughput was measured only
+    once per round and cannot be split.
+  - sensitivity(): the three analyses side by side -> sensitivity.csv and
+    a new report section "How sure is this? Intervals and sensitivity
+    checks". They are checks made after the results were seen, not
+    pre-registered tests, and the report says so.
+  Decision taken: hull was NOT made the reported method for Experiments 8
+  and 9, because changing the primary analysis after seeing the data is
+  the thing the review warned about. Which analysis is primary for
+  Experiment 10 must be written down BEFORE it runs (still to decide).
+
+  Experiment 9 under the three analyses (plain cluster / hash, geometric
+  mean [95% interval]):
+    N  recall  as reported          convex hull          cross-fit latency
+    2  0.95    0.91 [0.61, 1.36]    0.93 [0.64, 1.35]    0.84 [0.57, 1.24]
+    2  0.97    0.88 [0.59, 1.31]    0.89 [0.60, 1.32]    0.80 [0.50, 1.29]
+    4  0.95    0.98 [0.87, 1.10]    1.01 [0.96, 1.06]    <=1.07 [0.86, 1.32]
+    4  0.97    0.96 [0.88, 1.06]    0.98 [0.89, 1.08]    0.95 [0.81, 1.11]
+    8  0.95    <=1.12 [0.78, 1.60]  <=1.22 [1.20, 1.25]  <=1.23 [0.87, 1.75]
+    8  0.97    1.04 [0.70, 1.53]    1.08 [0.90, 1.30]    1.09 [0.82, 1.45]
+  No primary comparison is significant under any of the three. The
+  conclusion stands in its corrected form: inconclusive at 2 and 8 shards,
+  within about 12% at 4 shards. Replication 20% at 4 shards / 0.95:
+  1.14 [1.10, 1.19] reported, 1.16 hull, <=1.20 [1.01, 1.43] cross-fit.
+
+B. Stale summaries (kept, with a "superseded" note at the top)
+  - results\exp8_fair_comparison\SUMMARY.md
+  - results\exp6_docker\SUMMARY.md (first Docker run: hash 77 QPS at 4
+    shards, measured once; the rerun gave 190 QPS)
+  - results\exp9_summary.md: a "Corrections" section added
+    (intervals instead of "does not beat hash", the run-order problem, the
+    per-call limit, replication as exploratory).
+
+C. Generated report text (scripts\report_experiments.py), reports rebuilt
+  - Exp 1: "not reproduced in this rerun" (was: "a one-off slowdown").
+  - Exp 2, 3, 4, 6: the number of measurements is now read from the data:
+    latency median of 3 runs, throughput ONE measurement (was: "median of
+    3 runs" for everything).
+  - Exp 2: the 'slowest of N' formula is said to over-predict; waiting for
+    the slowest shard is one possible mechanism, not the explanation.
+  - Exp 6: containers on the same laptop, not separate machines; the
+    Docker/local comparison was checked at 4 shards only.
+  - README: clustering's "more throughput" now says "at lower recall".
+
+D. Tests: 237 -> 265 (tests\test_sensitivity.py new, 27 tests, expected
+  values worked out by hand; one more in test_harness.py; the report test
+  in test_analysis.py now expects the new section).
+
+Not changed (need a decision or new data): the verdict wording inside
+the findings lines ("no clear difference") is pinned by tests and by the
+pre-registered rule, so the interval table was added below it instead.
+Review items 3.2 (matching efSearch grids), 3.3 (hash efSearch below 16)
+and 3.4 (settle time, setting order) are fixed in the Experiment 10
+script, not in the old data.
+
+======================================================================
+21. EXPERIMENT 10: ANALYSIS FIXED IN ADVANCE (13 Nov)
+======================================================================
+Decision (yours): the convex hull is the PRIMARY analysis of Experiment 10.
+Written down in docs\EXP10_ANALYSIS_PLAN.md and committed before any
+Experiment 10 measurement exists (results\exp10_fair_rerun is not there).
+
+- tradeoff_analysis.py: paired_tests, exact_recall_table, findings and
+  report take hull=True; command line: --primary hull. The default is
+  unchanged, so Experiments 8 and 9 are still reported with the method
+  they were reported with (golden tests pass).
+- exp10_fair_rerun.ps1 ends with: tradeoff_analysis.py <out>
+  --round-size 2 --primary hull. The report then says the hull is primary
+  and shows the Experiment 9 method and the cross-fitted latency as checks.
+- The plan also fixes: the six primary comparisons (plain cluster vs hash,
+  recall 0.95 and 0.97, 2/4/8 shards), the paired test with Holm
+  correction, which rounds count, and the wording rule ("clearly" /
+  "within about 10%" if the 95% interval lies inside 0.90-1.11 /
+  "inconclusive"). Change the 10% margin and the rounds rule NOW if you
+  disagree, not after the run.
+- Not automated: the report's verdict lines still say "no clear
+  difference"; apply the wording rule of the plan by hand from the interval
+  table when writing up.
+- The chart still draws the curve through neighbouring settings.
+- Tests: 265 -> 267. All pass (13 Nov, 191 s, 0 skipped).

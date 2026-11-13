@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -25,6 +26,9 @@ from vecshard.coordinator import Coordinator  # noqa: E402
 from vecshard.data import synthetic  # noqa: E402
 from vecshard.metrics import exact_topk, recall_at_k  # noqa: E402
 from vecshard.routers import HashRouter, make_router  # noqa: E402
+
+# Shard logs of test clusters go to the temp folder, not over the real results/logs/.
+TEST_LOGS = Path(tempfile.gettempdir()) / "vecshard_test_logs"
 
 DSN = os.environ.get("VECSHARD_TEST_PG_DSN",
                      "postgresql://postgres@localhost:5440/vecshard_test_{shard}")
@@ -145,7 +149,8 @@ class TestPgVectorBackend(PgBase):
 
     def test_grpc_shards_with_pgvector(self):
         with LocalCluster(2, DIM, mode="grpc", backend="pgvector", pg_dsn=DSN,
-                          base_port=50271) as clients:
+                          base_port=50271,
+                          log_dir=TEST_LOGS) as clients:
             co = Coordinator(HashRouter(2), clients, k=10, probe=2)
             co.insert(self.ds.corpus, self.ids)
             co.finalize()

@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 from .clients import GrpcShardClient, LocalShardClient
@@ -78,8 +79,13 @@ class LocalCluster:
 
         self.log_dir.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ, PYTHONUNBUFFERED="1")
+        # Every shard started here carries this token and reports it back, so a
+        # shard left over from a crashed run (still holding the port) is never
+        # mistaken for the new one.
+        token = uuid.uuid4().hex
         for i in range(self.n):
             cmd = [sys.executable, "-m", "vecshard.shard", "--shard-id", str(i),
+                   "--instance", token,
                    "--port", str(self.base_port + i), "--dim", str(self.dim),
                    "--backend", self.backend, "--M", str(self.M),
                    "--ef-construction", str(self.efc), "--ef-search", str(self.ef),
@@ -99,12 +105,20 @@ class LocalCluster:
                     raise RuntimeError(f"shard {c.shard_id} exited; see {self.log_dir}/shard_{c.shard_id}.log")
                 try:
                     c.wait_ready(timeout=2)
-                    c.count()
-                    break
+                    seen = c.instance()
                 except Exception:
                     if time.time() > deadline:
                         self.stop()
                         raise RuntimeError(f"shard {c.shard_id} did not start in time")
+                    continue
+                if seen != token:
+                    self.stop()
+                    raise RuntimeError(
+                        f"port {self.base_port + c.shard_id} is answered by a different shard "
+                        f"process, not the one just started (left over from an earlier run?). "
+                        f"Stop the old python processes running vecshard.shard, or use another "
+                        f"base_port.")
+                break
         return self.clients
 
     def stop(self) -> None:

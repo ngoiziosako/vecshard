@@ -1,6 +1,6 @@
 # Experiment 4 - adaptive probing
 
-Rule: ask the nearest shard first. Then also ask any other shard whose closest cluster centre is nearly as similar to the query as the 10th answer already found (within a margin m). Bigger m = a second round more often. Margins were picked on 500 held-out queries (scripts/calibrate_adaptive.py), not on the test queries. 100K vectors, uniform queries, median of 3 runs.
+Rule: ask the nearest shard first. Then also ask any other shard whose closest cluster centre is nearly as similar to the query as the 10th answer already found (within a margin m). Bigger m = a second round more often. Margins were picked on 500 held-out queries (scripts/calibrate_adaptive.py), not on the test queries. 100K vectors, uniform queries. Latency and recall: median of 3 runs. Throughput: one measurement per setting.
 
 ## Network: no delay
 

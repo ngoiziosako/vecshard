@@ -1,6 +1,6 @@
 # Experiment 3 - eight shards
 
-2, 4 and 8 shards on 100K MS MARCO vectors, FAISS search + PostgreSQL storage, median of 3 runs. The laptop has 4 CPU threads, so at N=8 two shards share each thread: treat the 8-shard latency as pessimistic.
+2, 4 and 8 shards on 100K MS MARCO vectors, FAISS search + PostgreSQL storage. Latency and recall: median of 3 runs. Throughput: one measurement per setting. The laptop has 4 CPU threads, so at N=8 two shards share each thread: treat the 8-shard latency as pessimistic.
 
 Uniform queries:
 

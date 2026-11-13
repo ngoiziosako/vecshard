@@ -1,4 +1,18 @@
-# Results: exp6_docker
+# Results: exp6_docker - FIRST RUN, superseded for 4 shards
+
+> **Superseded for the 4-shard rows (note added 13 Nov 2026).**
+>
+> This page summarises the first Docker run only. In that run hash on 4 shards slowed down
+> with every repeat (p99 14 -> 29 -> 37 ms) while something else was busy on the laptop, and
+> its throughput was measured once: **77 QPS**. The 4-shard part was rerun with every
+> throughput point measured 3 times (`results/exp6_docker_rerun_n4/`): hash **190 QPS**
+> (181-197), cluster p=1 723 QPS (721-732). So the "9.1x" below is not a result; the rerun
+> gives about 3.8x, and that still compares cluster at recall 0.67 with hash at 0.99.
+>
+> Use `results/exp6_docker/RESULTS.md`, which reports both runs side by side.
+> The 2-shard rows below were not rerun. Containers ran on the same laptop (Docker inside WSL).
+
+
 
 Index backend: **faiss**; storage: **postgres-pgvector**. Repeats combined by median; latency is per query, sequential, in milliseconds.
 

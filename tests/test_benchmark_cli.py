@@ -54,7 +54,7 @@ THROUGHPUT_COLUMNS = [
     "backend", "tp_rep", "variant", "delay_ms", "jitter_ms", "margin"]
 RUN_COLUMNS = [
     "query", "recall", "total_ms", "route_ms", "fanout_ms", "merge_ms", "slowest_shard_ms",
-    "max_index_ms", "nodes", "messages", "bytes_sent", "bytes_recv", "rounds", "shards"]
+    "max_index_ms", "nodes", "messages", "bytes_sent", "bytes_recv", "rounds", "shards", "sum_index_ms"]
 
 
 class TestRunBenchmarkCli(unittest.TestCase):

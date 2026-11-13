@@ -46,6 +46,8 @@ message StatsReply {
   string backend = 4;
   bool has_store = 5;
   string storage = 6;   // memory | postgres-pgvector | postgres-bytea | postgres-pgvector-index
+  string instance = 7;  // token this shard process was started with (--instance); lets the
+                        // launcher tell its own new shard from a leftover one on the same port
 }
 
 message FinalizeReply {

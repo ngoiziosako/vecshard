@@ -1,3 +1,9 @@
+# Developed and tested with Python 3.14 (3.14.7) on Windows 11.
+# The exact versions of every package behind the reported results and the
+# pinned test numbers are in requirements.lock.txt. To reproduce them exactly:
+#     pip install -r requirements.lock.txt
+# (the k-means layouts, and so the pinned numbers, depend on the scikit-learn version)
+
 # Core (needed to run the benchmark)
 faiss-cpu==1.15.1
 grpcio==1.84.0

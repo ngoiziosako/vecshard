@@ -21,16 +21,21 @@ class RWLock:
 
     Neither FAISS nor hnswlib allow adding while searching, so every shard
     guards its index with this lock.
+
+    Writers have priority: once an insert is waiting, new searches queue behind
+    it. Without that, a steady stream of overlapping searches would keep the
+    reader count above zero for ever and the insert would never run.
     """
 
     def __init__(self) -> None:
         self._cond = threading.Condition(threading.Lock())
         self._readers = 0
         self._writer = False
+        self._writers_waiting = 0
 
     def acquire_read(self) -> None:
         with self._cond:
-            while self._writer:
+            while self._writer or self._writers_waiting:
                 self._cond.wait()
             self._readers += 1
 
@@ -42,8 +47,12 @@ class RWLock:
 
     def acquire_write(self) -> None:
         with self._cond:
-            while self._writer or self._readers:
-                self._cond.wait()
+            self._writers_waiting += 1
+            try:
+                while self._writer or self._readers:
+                    self._cond.wait()
+            finally:
+                self._writers_waiting -= 1
             self._writer = True
 
     def release_write(self) -> None:
@@ -69,10 +78,12 @@ class LocalIndex:
         self.ef_construction = ef_construction
         self.default_ef = ef_search
         self.lock = RWLock()
+        self._ef_lock = threading.Lock()   # hnswlib only: its ef setting is index-wide
         self._count = 0
 
         if backend == "faiss":
             import faiss
+            self._faiss = faiss
             faiss.omp_set_num_threads(threads)  # one core per shard, no oversubscription
             hnsw = faiss.IndexHNSWFlat(dim, M, faiss.METRIC_INNER_PRODUCT)
             hnsw.hnsw.efConstruction = ef_construction
@@ -129,16 +140,18 @@ class LocalIndex:
                 return np.empty(0, np.int64), np.empty(0, np.float32), 0.0
             kk = min(k, self._count)
             if self.backend == "faiss":
-                # efSearch is index-wide; fine because one benchmark run uses one value
-                if self._hnsw.hnsw.efSearch != max(ef, kk):
-                    self._hnsw.hnsw.efSearch = max(ef, kk)
-                scores, ids = self._index.search(q, kk)
+                # efSearch travels with this call, so searches running at the same
+                # time with different values cannot change each other's setting.
+                params = self._faiss.SearchParametersHNSW(efSearch=max(ef, kk))
+                scores, ids = self._index.search(q, kk, params=params)
                 ids, scores = ids[0], scores[0]
             elif self.backend == "hnswlib":
-                # hnswlib's ef is index-wide; fine because a run uses one ef value
-                if self._index.ef != max(ef, kk):
-                    self._index.set_ef(max(ef, kk))
-                labels, dists = self._index.knn_query(q, k=kk)
+                # hnswlib's ef is index-wide (no per-call option), so a search that
+                # needs a different value changes it and searches under a small lock.
+                with self._ef_lock:
+                    if self._index.ef != max(ef, kk):
+                        self._index.set_ef(max(ef, kk))
+                    labels, dists = self._index.knn_query(q, k=kk)
                 ids, scores = labels[0].astype(np.int64), (1.0 - dists[0]).astype(np.float32)
             else:
                 sims = self._vecs @ q[0]
