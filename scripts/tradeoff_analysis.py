@@ -1081,8 +1081,8 @@ ROUND_NOTE = [
     "compared round by round: each round gives one exact-target ratio. The primary comparisons, "
     "fixed in advance, are plain cluster vs hash at recall 0.95 and 0.97; \"clearly\" needs their "
     "Holm-corrected paired t-test (on log ratios) below 0.05 AND every round agreeing. Other lines "
-    "(replication, recall 0.90) are exploratory, with uncorrected p-values. With 3 rounds only "
-    "large, consistent differences can be shown. Hash "
+    "(replication, recall 0.90) are exploratory, with uncorrected p-values. With only a few rounds (the "
+    "per-round ratios list them) only large, consistent differences can be shown. Hash "
     "does not depend on the k-means seed, so only its timing varies between rounds.",
 ]
 

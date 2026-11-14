@@ -1,0 +1,61 @@
+adaptive_margins:
+- 0.0
+- 0.05
+- 0.1
+cluster_router:
+  over_factor: 8
+  train_sample: 100000
+concurrency:
+- 16
+dataset: msmarco
+dim: 384
+drift:
+  batches: 5
+  enabled: false
+  share: 0.2
+  streaming_inserts: 500
+ef_sweep:
+- 10
+- 12
+- 16
+- 32
+- 64
+- 128
+index:
+  M: 16
+  backend: faiss
+  ef_construction: 200
+  ef_search: 64
+k: 10
+network:
+  base_port: 50051
+  delay_ms: 0
+  jitter_ms: 0.0
+  mode: grpc
+nodes:
+- 4
+postgres:
+  dsn: ''
+  durable_inserts: true
+probes:
+- 1
+- 2
+- 3
+queries_per_run: 1000
+recluster: []
+rep_offset: 4
+repeats: 2
+replicate:
+- 0.0
+router_seed: 44
+seed: 42
+settle_s: 10.0
+shuffle_settings: true
+sizes:
+- 100000
+strategies:
+- hash
+throughput_queries: 2000
+throughput_repeats: 1
+workloads:
+- uniform

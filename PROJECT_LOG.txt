@@ -772,3 +772,67 @@ Experiment 10 measurement exists (results\exp10_fair_rerun is not there).
   table when writing up.
 - The chart still draws the curve through neighbouring settings.
 - Tests: 265 -> 267. All pass (13 Nov, 191 s, 0 skipped).
+
+======================================================================
+22. EXPERIMENT 10 RUN AND RESULT (13-14 Nov)
+======================================================================
+Run: scripts\exp10_fair_rerun.ps1 -Rounds "0,1,2,3,4" -NoReplication,
+started 22:59 on 13 Nov. Round 0 was clean (about 28 min per round, not
+the 1.5 h estimated).
+
+Problem: Windows idle-slept the laptop at 23:38 and 00:38 (Kernel-Power
+42) during round 1's cluster N=8 block; it woke at 06:21. Round 1 was set
+aside whole into results\exp10_fair_rerun\_set_aside_round1_sleep (rows
+with rep 2/3, tp_rep 2, the last 4 build rows, configs repoff2*), as the
+plan requires. Rounds 1-4 were rerun with -Keep from 06:30 to 08:46, with
+a helper keeping the machine awake (SetThreadExecutionState; no settings
+changed). 0 failed blocks. LESSON: block idle sleep before long runs.
+
+Result (5 rounds, convex hull primary, Holm over 6):
+- 8 shards, recall 0.95: cluster 1.24x hash [1.11, 1.38], p = 0.027,
+  every round above 1 -> clearly faster; all three analyses agree.
+- 4 shards, recall 0.95: 1.07x [1.04, 1.10], p = 0.012 -> clearly
+  faster under the hull ONLY; the neighbour and cross-fitted checks give
+  1.00x -> sensitive to the analysis.
+- 4 shards, recall 0.97: 0.98x [0.95, 1.01] -> within about 10%
+  (cross-fitted check 0.91x: sensitive).
+- 8 shards, recall 0.97: 1.09x [1.01, 1.17], p = 0.14 -> inconclusive.
+- 2 shards, recall 0.95 / 0.97: 0.90x / 0.88x, wide intervals ->
+  inconclusive. Round 0 (cluster-2 was the run's first block) gave
+  0.68x; the other rounds gave 0.94-0.99x. Kept, as the plan requires.
+Write-up: results\exp10_fair_rerun\SUMMARY.md.
+Report text fix: the rounds note no longer says "With 3 rounds".
+Analysis tests: 140 pass.
+
+======================================================================
+23. FAN-OUT MICROBENCHMARKS: WHAT LIMITS THROUGHPUT ON ONE LAPTOP
+======================================================================
+Script: scripts\fanout_microbench.py, run by you on mains power. Shards are
+EMPTY, so the index does no work; what is measured is the fixed cost of a
+shard call. Medians of 3 repeats. Data:
+  results\fanout_microbench\fanout_microbench.csv           (gRPC)
+  results\fanout_microbench_inprocess\fanout_microbench.csv (no gRPC)
+  results\fanout_coordinators\fanout_coordinators.csv       (K coordinator processes)
+
+1. gRPC (as in every experiment): a sequential shard call costs about
+   0.9-1.6 ms. With 16 clients the laptop handles about 1,500-2,400
+   shard calls per second IN TOTAL, whatever the fan-out: N=8 asking all
+   8 shards gives 239 QPS (1,909 calls/s); asking 1 shard gives 1,491 QPS.
+   So QPS falls roughly as 1 / (shards asked per query).
+2. In-process (no gRPC, no separate processes): about 0.1 ms per call and
+   5,300-12,400 calls/s. Most of the fixed cost is gRPC, the separate
+   processes and the loopback network, not the coordinator's own code.
+3. Several coordinator processes (16 threads each, fan-out 1):
+   - all on the SAME shard: about 1,650-2,070 calls/s for 1, 2 or 4
+     coordinators -> one shard process caps at about 2,000 calls/s;
+   - SPREAD over shards: rises to about 2,300 (N=2) and 2,600 (N=4)
+     calls/s with 2 coordinators, no further with 4 -> beyond that the
+     laptop itself (4 CPU threads) is the limit.
+   (This corrected an earlier guess that the coordinator was the limit.)
+
+Meaning for Experiments 8-10: on one laptop throughput is set mostly by
+the NUMBER of shard calls per query, not by search work. That is why
+cluster sharding (which asks fewer shards) gains most at 8 shards
+(Exp 10: 1.24x at recall 0.95), and why total QPS falls as shards are
+added. Separate machines (the Azure plan) would remove the shared-CPU
+part of this limit, but not the per-call cost.
