@@ -1,14 +1,14 @@
-# Multi-machine experiment: analysis plan (DRAFT, not yet fixed)
+# Experiment 11 (multi-machine): analysis plan, fixed before the run
 
-Started 13 Nov 2026. This plan becomes binding only when the file is committed WITHOUT
-any "TBD" left in it and before the first VM measurement. Any later change is listed at
+Started 13 Nov 2026, fixed 14 Nov 2026 before any VM existed. This commit is the evidence:
+`results/exp11_azure/` does not exist yet. Any later change is listed at
 the bottom with its date and reason.
 
 ## Question
 
 On separate machines, where every shard has its own CPU and the network is a real network,
 at the same recall@10, is plain clustering-based sharding faster than hash sharding, on
-2, 4 and 8 shards?
+2 and 4 shards? (8 shards do not fit the student quota; see decision 3.)
 
 This is the question the laptop could not answer. On the laptop, shard calls share 4 CPU
 threads and one shard process caps near 2,000 calls per second (results/fanout_*).
@@ -18,7 +18,8 @@ threads and one shard process caps near 2,000 calls per second (results/fanout_*
 Same comparison as Experiment 10, so the two can be read together:
 
 - Strategies: hash, and plain cluster (no replication). Replication is out of scope here.
-- Shard counts: 2, 4, 8, each shard on its own VM (1 vCPU each).
+- Shard counts: 2 and 4, each shard on its own VM (1 vCPU each). Four shard VMs are created;
+  2-shard blocks use the first two.
 - Data: the same 100,000 MS MARCO vectors, uniform queries.
 - Rounds: each round has its own k-means layout (seed 42 + round) and runs the blocks
   (hash and cluster, each shard count) in a random order, saved with the results.
@@ -26,29 +27,33 @@ Same comparison as Experiment 10, so the two can be read together:
   p = 1..N. The same efSearch grids as Experiment 10.
 - Measurement per setting and round: 2 latency runs of 1,000 queries, 1 throughput
   measurement at 16 clients.
-- Coordinators: TBD (number of coordinator processes, see the open decisions).
+- Coordinators: one 2 vCPU VM. Latency runs use one process; throughput uses 2 coordinator
+  processes with 8 client threads each (`run_benchmark.py --tp-processes 2`, 16 clients in total).
+- No PostgreSQL, as in Experiment 10. Script: `cloud/azure/exp11_run.sh` (kept outside git with
+  the other cloud files).
 
-## Open decisions (must be filled in before the plan is fixed)
+## Decisions
 
 1. **Number of rounds.** 5 (decided 13 Nov 2026, same as the shortened Experiment 10).
 2. **Coordinator processes.** 2 coordinator processes on a 2 vCPU VM, decided 13 Nov 2026. The microbenchmark found one shard process near 2,000
    calls per second, and the laptop coordinator cannot be the limit in this run. The number
    of coordinator processes must be enough that the coordinator is not the bottleneck at
-   8 shards; the check is in "Checks" below.
+   4 shards; the check is in "Checks" below.
 3. **VM sizes and regions.** 1 vCPU per shard and a 2 vCPU coordinator. Quota checked 13 Nov 2026:
    6 vCPUs per region in spaincentral, norwayeast and westus, none in use. So **2 and 4 shards fit**
    (4 and 6 vCPUs); **8 shards does not** (10 vCPUs) unless the quota is raised. The 8-shard case is
-   therefore NOT part of this experiment. Region: TBD (pick one where the cluster fits; deploy script tries in order).
-4. **Budget and maximum hours.** Azure budget alert set by you in the portal before the first VM is created (amount: TBD by you). Every VM shuts itself down after 6 hours.
+   therefore NOT part of this experiment. Region: the first of spaincentral, norwayeast, westus where the whole cluster fits (the deploy
+   script tries them in that order); the region used is saved in `cluster.txt` with the results.
+4. **Budget and maximum hours.** Azure budget alert set by you in the portal before the first VM is created (confirmed set by the project owner on 14 Nov 2026). Every VM shuts itself down after 6 hours.
 
 ## Primary analysis (fixed in advance, as for Experiment 10)
 
 1. Cost measure: throughput at 16 clients, smoothed so it never rises with efSearch or p.
 2. Curve: the convex hull of time per query against recall (`tradeoff_analysis.py --primary hull`).
 3. Unit: the round. Each round gives one ratio cluster QPS / hash QPS at each target.
-4. Primary comparisons: plain cluster against hash at recall 0.95 and 0.97, on 2, 4 and 8
-   shards: six comparisons.
-5. Test: paired t-test on the log ratios over the rounds, Holm-corrected over the six.
+4. Primary comparisons: plain cluster against hash at recall 0.95 and 0.97, on 2 and 4
+   shards: four comparisons.
+5. Test: paired t-test on the log ratios over the rounds, Holm-corrected over the four.
    One-sided if one side is only a bound in some round; no test if both are.
 6. Reported for every comparison: the per-round ratios, their geometric mean and its 95%
    interval.
@@ -72,8 +77,9 @@ Same comparison as Experiment 10, so the two can be read together:
 
 ## Checks (reported next to the primary analysis, not tests)
 
-- Coordinator check: the calls per second on the coordinator(s) must stay below their own
-  limit at 8 shards. If the coordinator is saturated, the run is reported as coordinator-limited
+- Coordinator check: the coordinator VM's CPU use (vmstat every 10 s) is recorded for the whole run.
+  If it is near 100% during throughput measurements at 4 shards, the result is reported as
+  possibly coordinator-limited. If the coordinator is saturated, the run is reported as coordinator-limited
   and the comparison is flagged.
 - Network check: the round trip time between VMs (measured before each round).
 - Experiment 10 method (curve through neighbouring settings) and cross-fitted latency, as in Experiment 10.
@@ -94,4 +100,6 @@ Same comparison as Experiment 10, so the two can be read together:
 
 ## Changes to this plan
 
-- 13 Nov 2026: decisions 1-4 filled in from the recommendation; 8 shards removed (quota); region still TBD.
+- 13 Nov 2026: decisions 1-4 filled in from the recommendation; 8 shards removed (quota); region left open.
+- 14 Nov 2026, before any VM existed: region rule, budget alert and coordinator setup fixed;
+  comparisons reduced to four (2 and 4 shards); no open decision left. The experiment is called Experiment 11.

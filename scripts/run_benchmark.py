@@ -165,6 +165,57 @@ def throughput_run(co: Coordinator, ds: D.Dataset, order: np.ndarray, threads: i
         return len(qs) / (time.perf_counter() - t0)
 
 
+def _tp_worker(router, addrs: list, k: int, ef: int, probe: int, margin, max_probe,
+               queries: np.ndarray, threads: int, barrier, out_q) -> None:
+    """One coordinator in its own process (see throughput_run_processes)."""
+    from vecshard.clients import GrpcShardClient
+    clients = [GrpcShardClient(i, a) for i, a in enumerate(addrs)]
+    co = Coordinator(router, clients, k=k, ef_search=ef, probe=probe,
+                     adaptive_margin=margin, max_probe=max_probe)
+    qs = list(queries)
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        list(pool.map(co.search, qs[: min(50, len(qs))]))  # warm-up
+        barrier.wait(timeout=300)
+        t0 = time.time()
+        list(pool.map(co.search, qs))
+        t1 = time.time()
+    out_q.put((len(qs), t0, t1))
+    for c in clients:
+        c.close()
+
+
+def throughput_run_processes(co: Coordinator, ds: D.Dataset, order: np.ndarray, threads: int,
+                             processes: int) -> float:
+    """Like throughput_run, but the clients are spread over `processes` coordinator
+    PROCESSES (threads / processes threads each), each with its own gRPC connections,
+    all started together. One Python process can be the bottleneck on a fast cluster
+    (the GIL); this removes that limit. QPS = all queries / (last end - first start).
+    Needs gRPC shards (clients with an address)."""
+    import multiprocessing as mp
+    addrs = [c.address for c in co.clients]
+    ctx = mp.get_context("spawn")
+    barrier, out_q = ctx.Barrier(processes + 1), ctx.Queue()
+    qs = ds.queries[order]
+    parts = np.array_split(np.arange(len(qs)), processes)
+    per = max(1, threads // processes)
+    procs = [ctx.Process(target=_tp_worker,
+                         args=(co.router, addrs, co.k, co.ef, co.probe, co.adaptive_margin,
+                               co.max_probe, qs[idx], per, barrier, out_q))
+             for idx in parts]
+    for p in procs:
+        p.start()
+    try:
+        barrier.wait(timeout=300)
+        res = [out_q.get(timeout=600) for _ in procs]
+    finally:
+        for p in procs:
+            p.join(timeout=30)
+            if p.is_alive():
+                p.terminate()
+    n = sum(r[0] for r in res)
+    return n / (max(r[2] for r in res) - min(r[1] for r in res))
+
+
 def drift_run(co: Coordinator, ds: D.Dataset, cfg: dict, tag: dict, next_id: int):
     """Insert data from topics the router never saw; watch balance and recall.
     Returns (rows, state) where state holds everything now stored, for re-clustering."""
@@ -338,6 +389,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="which partition strategies to run (default: config.yaml)")
     ap.add_argument("--concurrency", type=int, nargs="+", help="client threads for QPS runs")
     ap.add_argument("--tp-repeats", type=int, help="repeat each throughput measurement")
+    ap.add_argument("--tp-processes", type=int, default=1,
+                    help="spread the throughput clients over this many coordinator processes "
+                         "(gRPC shards only; default 1 = one process, as in Experiments 1-10)")
     ap.add_argument("--probes", type=int, nargs="+")
     ap.add_argument("--delay-ms", type=float, help="fixed network delay per shard call")
     ap.add_argument("--jitter-ms", type=float, help="plus random delay per call (exponential mean)")
@@ -403,6 +457,10 @@ def apply_overrides(cfg: dict, a: argparse.Namespace) -> dict:
         cfg["concurrency"] = a.concurrency
     if a.tp_repeats:
         cfg["throughput_repeats"] = a.tp_repeats
+    if a.tp_processes > 1:
+        if cfg["network"]["mode"] == "inprocess":
+            raise SystemExit("--tp-processes needs gRPC shards (--mode grpc or external)")
+        cfg["tp_processes"] = a.tp_processes
     if a.probes:
         cfg["probes"] = a.probes
     if a.delay_ms is not None:
@@ -568,7 +626,10 @@ def measure_setting(co: Coordinator, ex: RunContext, lay: Layout, p: int, margin
         tp0 = cfg.get("rep_offset", 0)
         for tr in range(tp0, tp0 + cfg.get("throughput_repeats", 1)):
             for c in cfg["concurrency"]:
-                qps = throughput_run(co, ex.ds, order, c)
+                if cfg.get("tp_processes", 1) > 1:
+                    qps = throughput_run_processes(co, ex.ds, order, c, cfg["tp_processes"])
+                else:
+                    qps = throughput_run(co, ex.ds, order, c)
                 tp.append({"strategy": strategy, "p": p, "N": n, "size": size,
                            "workload": wl, "concurrency": c, "qps": qps,
                            "ef_search": ef, "replicate": lay.rep_frac,
