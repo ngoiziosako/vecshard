@@ -42,7 +42,7 @@ Same comparison as Experiment 10, so the two can be read together:
 3. **VM sizes and regions.** 1 vCPU per shard and a 2 vCPU coordinator. Quota checked 13 Nov 2026:
    6 vCPUs per region in spaincentral, norwayeast and westus, none in use. So **2 and 4 shards fit**
    (4 and 6 vCPUs); **8 shards does not** (10 vCPUs) unless the quota is raised. The 8-shard case is
-   therefore NOT part of this experiment. Region: the first of spaincentral, norwayeast, westus where the whole cluster fits (the deploy
+   therefore NOT part of this experiment. Region: the first of denmarkeast, spaincentral, westus where the whole cluster fits (the deploy
    script tries them in that order); the region used is saved in `cluster.txt` with the results.
 4. **Budget and maximum hours.** Azure budget alert set by you in the portal before the first VM is created (confirmed set by the project owner on 14 Nov 2026). Every VM shuts itself down after 6 hours.
 
@@ -103,3 +103,7 @@ Same comparison as Experiment 10, so the two can be read together:
 - 13 Nov 2026: decisions 1-4 filled in from the recommendation; 8 shards removed (quota); region left open.
 - 14 Nov 2026, before any VM existed: region rule, budget alert and coordinator setup fixed;
   comparisons reduced to four (2 and 4 shards); no open decision left. The experiment is called Experiment 11.
+- 14 Nov 2026, before any VM measurement: the first deploy found no capacity for the cluster
+  in spaincentral, norwayeast or westus (only newer 1-vCPU sizes with no student quota). The region
+  order now starts with denmarkeast, also allowed by the subscription, which has the 1-vCPU sizes.
+  Nothing else changes.
