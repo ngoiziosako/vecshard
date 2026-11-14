@@ -1,0 +1,7 @@
+region=denmarkeast
+group=vecshard-denmarkeast
+coordinator=Standard_DS2_v2
+shards=4 x Standard_F1s
+autoshutdown=not available in denmarkeast (laptop timer used instead)
+created=2026-11-14T12:47:02
+safety deallocate at 18:37

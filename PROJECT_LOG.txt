@@ -836,3 +836,33 @@ cluster sharding (which asks fewer shards) gains most at 8 shards
 (Exp 10: 1.24x at recall 0.95), and why total QPS falls as shards are
 added. Separate machines (the Azure plan) would remove the shared-CPU
 part of this limit, but not the per-call cost.
+
+======================================================================
+24. EXPERIMENT 11: SEPARATE MACHINES ON AZURE (14 Nov)
+======================================================================
+Plan fixed before any VM existed: docs\MULTIMACHINE_ANALYSIS_PLAN.md
+(commits 4a1fe49 and def89e5). New run_benchmark.py option
+--tp-processes K: throughput spread over K coordinator processes
+(default 1, so Experiments 1-10 are unchanged).
+
+Cluster: Denmark East, 1 coordinator DS2_v2 (2 vCPU) + 4 shards F1s
+(1 vCPU each). First deploy failed: spaincentral, norwayeast and westus
+had no 1-vCPU size with student quota; denmarkeast was added to the plan
+before any measurement. Azure auto-shutdown is not offered there; a
+laptop timer was the safety net. Shard public IPs removed after setup
+(student limit: 3 public IPs per region).
+
+Run: 5 rounds, 2 and 4 shards, Experiment 10 settings, 18:48-19:19 UTC
+(about 6 minutes per round). 0 failed blocks. Coordinator CPU max 64%
+(not the bottleneck); network RTT median 2.1 ms. Same package versions
+as the laptop. All Azure resources deleted after download.
+
+Result (hull primary, Holm over 4):
+- 2 shards, recall 0.95 / 0.97: 0.98x / 0.98x, intervals inside
+  0.95-1.00 -> within about 10% of hash.
+- 4 shards, recall 0.95: 1.07x [1.02, 1.12], p = 0.083 -> inconclusive
+  (leans cluster; same pattern as Experiment 10).
+- 4 shards, recall 0.97: 0.99x [0.95, 1.03] -> within about 10%.
+- Throughput 2.7-3.8x the laptop's, ranking unchanged. 8 shards (where
+  Experiment 10 found the clear cluster win) could not be run: quota.
+Write-up: results\exp11_azure\SUMMARY.md.
