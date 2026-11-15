@@ -1,3 +1,0 @@
-ERROR: Could not install packages due to an OSError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\user\\Desktop\\Distributed Database System\\project\\.venv\\Lib\\site-packages\\scipy\\_external\\array_api_extra\\_lib\\_lazy.py'
-Check the permissions.
-

@@ -22,3 +22,4 @@ results/**/_set_aside_*/
 results/logs/
 results/**/*.log
 results/*.log
+results/*.err
