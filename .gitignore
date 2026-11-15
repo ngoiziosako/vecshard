@@ -23,3 +23,9 @@ results/logs/
 results/**/*.log
 results/*.log
 results/*.err
+
+# local-only folders
+docs/presentation/
+output/
+tmp/
+results/monday_demo_01/
