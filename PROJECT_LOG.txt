@@ -199,6 +199,10 @@ with the experiment number) and its own RESULTS.md:
   5    exp5_recluster                      Re-cluster after new topics
   6    exp6_docker                         Shards in Docker containers
   6b   exp6_docker_rerun_n4                Rerun of Docker's 4-shard part
+  7    exp7_azure_real_cluster             Shards on separate Azure VMs
+                                           (fixed settings; published
+                                           27 Nov 2026, see its RESULTS.md)
+  7b   exp7b_azure_1m                      The same with 1M vectors
 
   All together: results\EXPERIMENTS.md   (Exp 1 alone: results\exp1_RESULTS.md)
   Logs: results\exp1_rerun.log, results\expN_*.log, run_all_experiments.log
