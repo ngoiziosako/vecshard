@@ -12,7 +12,7 @@ local HNSW index, and compares two ways of splitting the data:
 |---|---|---|
 | Where a vector goes | `hash(id) mod N` | shard owning its nearest k-means cluster |
 | Shards asked per query | all N | only the nearest **p** (you choose p) |
-| Strength | balanced, never stale, asks every shard so it never misses a shard holding a neighbour | less fan-out and less traffic; more throughput at lower recall (at equal recall the two are close, see Experiment 9) |
+| Strength | balanced, never stale, asks every shard so it never misses a shard holding a neighbour | less fan-out and less traffic; more throughput at lower recall (at equal recall the gap is small: 1.24x hash at 8 shards on the laptop, within about 10% or inconclusive at 2 and 4; see Experiments 10 and 11) |
 | Weakness | every query pays for the slowest of N shards | misses neighbours across cluster borders; hot spots; drift |
 
 Only the router differs between the two. Shards, network calls and the HNSW index
@@ -38,7 +38,7 @@ scripts/             running experiments and turning results into tables, plots 
 tests/               unit and end-to-end tests (python -m unittest discover -s tests)
 config.yaml          every experiment setting in one place
 data/                embeddings (.npy) and cached exact answers (ground truth); not in git
-results/             everything the experiments write (CSVs, plots, reports); not in git
+results/             what the experiments write: reports, CSVs and plots are in git; raw per-query files and logs are not
 docker/              Experiment 6: shards in containers
 ```
 
