@@ -247,9 +247,11 @@ and, except where noted, the project's PostgreSQL running (`scripts\pg.py start`
 | 4. Adaptive probing | `scripts/exp4_adaptive_probing.ps1` (margins from `scripts/calibrate_adaptive.py`) | `results/exp4_adaptive_probing/` |
 | 5. Re-clustering after drift | `scripts/exp5_recluster.ps1` | `results/exp5_recluster/` |
 | 6. Shards in Docker | `scripts/exp6_docker.ps1`, rerun `scripts/exp6b_docker_rerun_n4.ps1` (needs Docker, see `docker/DOCKER_SETUP.txt`) | `results/exp6_docker/`, `results/exp6_docker_rerun_n4/` |
+| 7. First run on separate Azure machines (fixed settings, one k-means layout, 3 repeats; 7b: the same on all 1,000,000 vectors). Exploratory, not at equal recall | Azure setup scripts not published | `results/exp7_azure_real_cluster/`, `results/exp7b_azure_1m/` |
 | 8. Fair comparison at equal recall | `scripts/exp8_fair_comparison.ps1` | `results/exp8_fair_comparison/` |
 | 9. Careful rerun of 8 (random run order, 3 k-means layouts, cluster efSearch sweep, p up to N) | `scripts/exp9_fair_rerun.ps1` | `results/exp9_fair_rerun/` |
-| 10. Experiment 9 again with the review's fixes (independent random block order saved to `block_order.csv`, 10 rounds, matching efSearch grids, no PostgreSQL, settle time, shuffled settings) | `scripts/exp10_fair_rerun.ps1` | `results/exp10_fair_rerun/` (not run yet) |
+| 10. Experiment 9 again with the review's fixes (independent random block order saved to `block_order.csv`, 5 rounds, matching efSearch grids, no PostgreSQL, settle time, shuffled settings) | `scripts/exp10_fair_rerun.ps1 -Rounds "0,1,2,3,4" -NoReplication` | `results/exp10_fair_rerun/` |
+| 11. Experiment 10 on separate Azure machines (2 and 4 shards, 5 rounds; plan in `docs/MULTIMACHINE_ANALYSIS_PLAN.md`) | `cloud/azure/exp11_run.sh` (kept outside git with the other cloud files) | `results/exp11_azure/` |
 
 `scripts/run_all_experiments.ps1` runs experiments 2-5 one after another once
 Experiment 1 has finished: it waits for `EXP1 DONE` in `results/exp1_rerun.log`,

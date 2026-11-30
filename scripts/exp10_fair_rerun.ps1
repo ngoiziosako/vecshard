@@ -7,6 +7,8 @@
 #     numpy (seed 1000 + round) and SAVED to block_order.csv. Exp 9 used PowerShell's
 #     Get-Random with consecutive seeds, which put cluster-2 last in every round.
 #   - Rounds: 10 by default (Exp 9: 3), each with its own k-means layout (seed 42 + round).
+#     The published Experiment 10 used 5 rounds (0-4) with -NoReplication; the plan's
+#     Changes section (docs\EXP10_ANALYSIS_PLAN.md) records why.
 #   - Same efSearch grid for both strategies (16 32 64 128), and hash also gets 10 and 12,
 #     so hash has real measurements below recall 0.95 at 8 shards. (10 is the lowest
 #     value that means anything: efSearch can never be below k = 10.)

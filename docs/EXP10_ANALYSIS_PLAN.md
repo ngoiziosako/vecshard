@@ -39,7 +39,7 @@ At the same recall@10, does plain clustering-based sharding serve more queries p
 
 - A round counts only if all six blocks finished, on mains power, without interruption.
 - An interrupted round is set aside whole and rerun whole. Its partial rows are not used.
-- The plan is 10 rounds. If fewer are complete when the analysis has to be done, all complete rounds are used and their number is stated. Rounds are never added or dropped because of what the results look like.
+- The plan is 10 rounds (changed to 5 on 13 Nov 2026, before any round was run; see Changes below). If fewer are complete when the analysis has to be done, all complete rounds are used and their number is stated. Rounds are never added or dropped because of what the results look like.
 
 ## Checks reported next to the primary analysis (not tests)
 
