@@ -109,6 +109,10 @@ the packages; `requirements.lock.txt` lists the exact versions that produced the
 reported results (`pip install -r requirements.lock.txt` to match them: the k-means
 layouts, and so the numbers pinned in the tests, depend on the scikit-learn version).
 
+Versions behind the reported results: Python 3.14 and, for storage, PostgreSQL 16 with
+pgvector 0.8.6 (installed by `scripts\pg.py install`). The Docker setup of Experiment 6
+(`docker/`) uses Python 3.12 and PostgreSQL 18 (the `pgvector/pgvector:pg18` image) instead.
+
 macOS / Linux: `python -m venv .venv && .venv/bin/pip install -r requirements.txt`,
 then the same commands with `.venv/bin/python`.
 
